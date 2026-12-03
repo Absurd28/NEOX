@@ -1,0 +1,221 @@
+# Makes a DRAFT GitHub release from packages that were already built and tested for one commit.
+#
+# Gecko builds take hours, so they are not made again here. For the commit a tag points at, this
+# workflow takes:
+#   - desktop: the packages of the successful "Desktop" run whose "Desktop tests" run also passed;
+#   - Android: it builds the release APKs itself (minutes), signed with NEOX's key from the
+#     repository's secrets, after checking that the "Android" run (unit and emulator tests) passed.
+# A system with no tested packages for that commit is left out and named in the summary; "Run
+# workflow" with the same tag later adds it. SHA256SUMS is rebuilt over every file of the release,
+# and every file is downloaded again and checked against it. A person publishes the draft.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release tag, for example v0.1.0"
+        type: string
+        required: true
+      replace:
+        description: Replace files the release already has
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      sha: ${{ steps.v.outputs.sha }}
+    steps:
+      - name: Check the tag's name
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::'$TAG' is not a release tag like v0.1.0"; exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+      - id: v
+        run: |
+          v=$(sed -n 's/^NEOX_VERSION=//p' desktop/VERSIONS)
+          if [ "$TAG" != "v$v" ]; then echo "::error::tag $TAG does not match NEOX_VERSION $v"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ needs.version.outputs.sha }}
+    steps:
+      - name: Find the tested desktop build of this commit
+        id: run
+        run: |
+          build=$(gh run list --workflow desktop.yml --commit "$SHA" --status success --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$build" ]; then
+            echo "::warning::no successful Desktop run for $SHA: no desktop packages in this release yet"; exit 0
+          fi
+          tested=$(gh run list --workflow desktop-test.yml --json databaseId,conclusion,displayTitle,headSha \
+            --jq "[.[] | select(.headSha == \"$SHA\" and .conclusion == \"success\")] | .[0].databaseId // empty")
+          if [ -z "$tested" ]; then
+            echo "::warning::Desktop run $build has no passing Desktop tests run: no desktop packages yet"; exit 0
+          fi
+          echo "Desktop build $build, tested by $tested"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+      - if: steps.run.outputs.build != ''
+        uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ steps.run.outputs.build }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          pattern: "{linux-*,windows-*,macos-*}"
+          merge-multiple: true
+          path: out
+      - if: steps.run.outputs.build != ''
+        run: ls -l out
+      - if: steps.run.outputs.build != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-desktop
+          path: out/*
+          if-no-files-found: error
+
+  android:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ needs.version.outputs.sha }}
+    steps:
+      - name: The Android tests passed for this commit
+        id: ok
+        run: |
+          run=$(gh run list --workflow android.yml --commit "$SHA" --status success --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run" ]; then echo "::warning::no passing Android run for $SHA: no APKs in this release yet"; exit 0; fi
+          echo "tested=$run" >> "$GITHUB_OUTPUT"
+      # a release APK must be signed with NEOX's key: a different key would stop phones from updating
+      - name: Signing secrets
+        if: steps.ok.outputs.tested != ''
+        env:
+          NEOX_KEYSTORE_B64: ${{ secrets.NEOX_KEYSTORE_B64 }}
+          NEOX_KEYSTORE_PASSWORD: ${{ secrets.NEOX_KEYSTORE_PASSWORD }}
+          NEOX_KEY_ALIAS: ${{ secrets.NEOX_KEY_ALIAS }}
+          NEOX_KEY_PASSWORD: ${{ secrets.NEOX_KEY_PASSWORD }}
+        run: |
+          for name in NEOX_KEYSTORE_B64 NEOX_KEYSTORE_PASSWORD NEOX_KEY_ALIAS NEOX_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::the secret $name is missing; no APK was released"; exit 1; fi
+          done
+          echo "$NEOX_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/neox.jks"
+      - if: steps.ok.outputs.tested != ''
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+      - if: steps.ok.outputs.tested != ''
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: steps.ok.outputs.tested != ''
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - name: Signed release APKs
+        if: steps.ok.outputs.tested != ''
+        working-directory: android
+        env:
+          NEOX_KEYSTORE_PASSWORD: ${{ secrets.NEOX_KEYSTORE_PASSWORD }}
+          NEOX_KEY_ALIAS: ${{ secrets.NEOX_KEY_ALIAS }}
+          NEOX_KEY_PASSWORD: ${{ secrets.NEOX_KEY_PASSWORD }}
+          VER: ${{ needs.version.outputs.version }}
+        run: |
+          export NEOX_KEYSTORE="$RUNNER_TEMP/neox.jks"
+          ./gradlew --console=plain assembleRelease
+          mkdir -p ../out
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            apk="app/build/outputs/apk/release/app-$abi-release.apk"
+            "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$apk" | head -3
+            cp "$apk" "../out/NEOX-$VER-android-$abi.apk"
+          done
+          rm -f "$RUNNER_TEMP/neox.jks"
+          ls -l ../out
+      - if: steps.ok.outputs.tested != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-android
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    needs: [version, desktop, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      VER: ${{ needs.version.outputs.version }}
+      REPLACE: ${{ inputs.replace && 'true' || 'false' }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: files
+      - name: Files for this release
+        run: |
+          mkdir -p files
+          ls -l files
+          [ -n "$(ls files)" ] || { echo "::error::no tested packages for this commit"; exit 1; }
+      - name: Make or update the draft release
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag --title "NEOX $VER" \
+              --notes "NEOX $VER: NEOX's own interface and privacy features on the Gecko engine (Mozilla, MPL-2.0). Check downloads against SHA256SUMS."
+          fi
+          gh release view "$TAG" --json assets --jq '.assets[].name' > existing.txt
+          for f in files/*; do
+            n=$(basename "$f")
+            if grep -qxF "$n" existing.txt && [ "$REPLACE" != true ]; then
+              echo "::error::the release already has $n (tick 'replace' to replace it)"; exit 1
+            fi
+          done
+          gh release upload "$TAG" files/* --clobber
+      - name: SHA256SUMS over every file of the release
+        run: |
+          mkdir all && cd all
+          gh release download "$TAG" --pattern '*' --skip-existing
+          rm -f SHA256SUMS
+          sha256sum -- * > ../SHA256SUMS
+          cd .. && gh release upload "$TAG" SHA256SUMS --clobber
+      - name: Read the release back
+        run: |
+          mkdir check && cd check
+          gh release download "$TAG" --pattern '*'
+          sha256sum -c SHA256SUMS
+          {
+            echo "### NEOX $VER (draft): files for site.json"
+            echo '```'
+            for f in *; do [ "$f" = SHA256SUMS ] || echo "$f $(stat -c %s "$f") $(sha256sum "$f" | cut -d' ' -f1)"; done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- downloads on Android 8 and 9 go to NEOX's own Downloads folder, so no storage permission -->
+
+    <!-- Only apps signed with NEOX's own key may connect as a companion (docs/COMPANION.md) -->
+    <permission
+        android:name="org.neox.browser.permission.COMPANION"
+        android:label="@string/companion_permission"
+        android:protectionLevel="signature" />
+
+    <application
+        android:name=".NeoxApp"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.NEOX">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.APP_BROWSER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.WEB_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- The companion hook: a future companion app (for example AIRA) binds here. -->
+        <service
+            android:name=".CompanionService"
+            android:exported="true"
+            android:permission="org.neox.browser.permission.COMPANION">
+            <intent-filter>
+                <action android:name="org.neox.browser.COMPANION" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

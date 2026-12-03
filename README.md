@@ -37,6 +37,30 @@ desktop/build.sh linux-x86_64
 A full build takes hours and needs about 30 GB of disk. CI builds every target; see
 `.github/workflows/`.
 
+The Android app (`android/`, Kotlin and Jetpack Compose on GeckoView) builds with Gradle. It needs
+JDK 17 or newer, the Android SDK with platform 37.2, and Python 3 (it packs NEOX's add-on from
+`shared/`):
+
+```sh
+cd android
+./gradlew testDebugUnitTest assembleDebug
+```
+
+## Companion hook
+
+NEOX 0.1 has no assistant built in. A future companion (such as AIRA) can connect through the hook
+described in [docs/COMPANION.md](docs/COMPANION.md). NEOX works fully without one.
+
+## What NEOX ships with
+
+| Part | From | Licence |
+| --- | --- | --- |
+| Gecko (desktop: Firefox ESR source; Android: GeckoView) | Mozilla | MPL-2.0 and others (`about:license`) |
+| Shields | uBlock Origin, Raymond Hill | GPL-3.0 |
+| Tor (desktop) | Tor Expert Bundle, The Tor Project | BSD-3-Clause (and its libraries' licences) |
+| Tor (Android) | tor-android, Guardian Project | BSD-3-Clause |
+| WireGuard (Android) | wireguard-android tunnel library | Apache-2.0 |
+
 ## Licence
 
 NEOX is under the Mozilla Public License 2.0 (`LICENSE`). Gecko is © Mozilla and contributors,

@@ -37,6 +37,31 @@ echo "$UBO_SHA256  $ubo" | sha256sum -c -
 mkdir -p "$SRC/browser/app/distribution/extensions"
 cp "$ubo" "$SRC/browser/app/distribution/extensions/uBlock0@raymondhill.net.xpi"
 
+echo "== Tor Expert Bundle $TOR_BUNDLE_VERSION (pinned by SHA-256)"
+case "$TARGET" in
+    linux-x86_64) torplat=linux-x86_64; torsha=$TOR_BUNDLE_LINUX_X86_64_SHA256 ;;
+    windows-x86_64) torplat=windows-x86_64; torsha=$TOR_BUNDLE_WINDOWS_X86_64_SHA256 ;;
+    macos-arm64) torplat=macos-aarch64; torsha=$TOR_BUNDLE_MACOS_AARCH64_SHA256 ;;
+    macos-x86_64) torplat=macos-x86_64; torsha=$TOR_BUNDLE_MACOS_X86_64_SHA256 ;;
+    *) echo "no Tor bundle for $TARGET" >&2; exit 2 ;;
+esac
+torball="$WORK/downloads/tor-expert-bundle-$torplat-$TOR_BUNDLE_VERSION.tar.gz"
+if [ ! -f "$torball" ]; then
+    curl -fsSL --retry 3 -o "$torball.part"         "https://archive.torproject.org/tor-package-archive/torbrowser/$TOR_BUNDLE_VERSION/tor-expert-bundle-$torplat-$TOR_BUNDLE_VERSION.tar.gz"
+    mv "$torball.part" "$torball"
+fi
+echo "$torsha  $torball" | sha256sum -c -
+# NEOX needs tor itself and its GeoIP files; the pluggable transports (bridges) are not used yet
+TORDIR="$WORK/tor-$torplat"
+rm -rf "$TORDIR"
+mkdir -p "$TORDIR/unpacked" "$TORDIR/tor"
+tar -xzf "$torball" -C "$TORDIR/unpacked"
+find "$TORDIR/unpacked/tor" -maxdepth 1 -type f -exec cp -p {} "$TORDIR/tor/" \;
+cp "$TORDIR/unpacked/data/geoip" "$TORDIR/unpacked/data/geoip6" "$TORDIR/tor/"
+cp "$TORDIR/unpacked/docs/tor.txt" "$TORDIR/tor/LICENSE-tor.txt"
+rm -rf "$TORDIR/unpacked"
+ls "$TORDIR/tor"
+
 echo "== NEOX's files, branding, search engines and prefs"
 cp -r "$HERE/gecko/." "$SRC/"
 python3 "$REPO/shared/tools/build_addon.py" "$HERE/addon" "$SRC/browser/extensions/neox/extension"
@@ -76,9 +101,14 @@ echo "== package"
 case "$TARGET" in
     linux-*)
         pkg=$(find obj-neox/dist -maxdepth 1 -name "neox-*.tar.*" | sort | head -1)
-        ext="${pkg##*.tar.}"
-        out="$DIST/NEOX-$NEOX_VERSION-$TARGET.tar.$ext"
-        cp "$pkg" "$out"
+        # add NEOX's Tor (neox/tor/) and pack it again as .tar.xz
+        repack="$WORK/repack"
+        rm -rf "$repack" && mkdir -p "$repack"
+        tar -xf "$pkg" -C "$repack"
+        cp -rp "$TORDIR/tor" "$repack/neox/tor"
+        out="$DIST/NEOX-$NEOX_VERSION-$TARGET.tar.xz"
+        tar -C "$repack" --owner=0 --group=0 --numeric-owner -cJf "$out" neox
+        rm -rf "$repack"
         ;;
 esac
 ls -l "$DIST"

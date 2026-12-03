@@ -42,11 +42,13 @@ jobs:
           sudo tar -xzf gd.tgz -C /usr/local/bin geckodriver
           ls -la dist
 
-      - name: "tar.xz: unpack, check the files, smoke test"
+      - name: "tar.xz: unpack, check the files, smoke test with its own Tor"
         run: |
           mkdir -p tarball && tar -xf dist/NEOX-*-linux-x86_64.tar.* -C tarball
           python3 tests/no_traces.py --built tarball/neox
-          python3 tests/smoke/smoke.py --app tarball/neox/neox --headless
+          # the tarball carries its own Tor (no system tor is installed yet on this runner)
+          test -x tarball/neox/tor/tor && ! command -v tor
+          python3 tests/smoke/smoke.py --app tarball/neox/neox --headless --expect-tor
 
       - name: ".deb: install"
         run: sudo apt-get update -q && sudo apt-get install -y ./dist/neox-browser_*_amd64.deb

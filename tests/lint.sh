@@ -26,7 +26,7 @@ echo "${#files[@]} tracked files"
 step "line endings"
 for f in "${files[@]}"; do
     [ -f "$f" ] || continue
-    case "$f" in *.png|*.jpg|*.ico|*.icns|*.xpi|*.jar|*.zip|*.bmp|*.webp) continue ;; esac
+    case "$f" in *.png|*.jpg|*.ico|*.icns|*.xpi|*.jar|*.zip|*.bmp|*.webp|*.bat) continue ;; esac
     if grep -q $'\r' "$f"; then bad "$f has CRLF line endings"; fi
 done
 

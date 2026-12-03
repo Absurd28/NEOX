@@ -1,0 +1,2 @@
+# macOS on Apple silicon, cross-compiled from Linux (Gecko's bootstrap fetches the macOS SDK).
+ac_add_options --target=aarch64-apple-darwin

@@ -7,6 +7,7 @@ const state = {
   tor: { mode: false, state: "off", port: null, error: null },
   vpn: { available: false, proxy: null, held: false, status: null },
   companionAllowed: false,
+  shields: null,                                  // Android: the app says whether Shields is on
 };
 let searchList = null;
 
@@ -25,9 +26,11 @@ const SHIELDS_ID = "uBlock0@raymondhill.net";
 function shieldsInPrivate() {
   browser.neox.shieldsInPrivate().catch((e) => console.warn("NEOX Shields in private windows:", e && e.message));
 }
-browser.management.onInstalled.addListener((info) => {
-  if (info.id === SHIELDS_ID && NeoxPlatform.kind === "desktop") shieldsInPrivate();
-});
+if (browser.management && browser.management.onInstalled) {
+  browser.management.onInstalled.addListener((info) => {
+    if (info.id === SHIELDS_ID && NeoxPlatform.kind === "desktop") shieldsInPrivate();
+  });
+}
 
 function publicState() {
   return {
@@ -38,6 +41,7 @@ function publicState() {
     tor: { ...state.tor },
     vpn: { available: state.vpn.available, on: !!state.vpn.proxy, held: state.vpn.held, status: state.vpn.status },
     companionAllowed: state.companionAllowed,
+    shields: state.shields,
     version: browser.runtime.getManifest().version,
   };
 }
@@ -48,6 +52,11 @@ function broadcast() { const s = publicState(); for (const p of pages) { try { p
 // ---------------------------------------------------------------- routing
 browser.proxy.onRequest.addListener((details) => NeoxRoute.decide(details, state), { urls: ["<all_urls>"] });
 browser.proxy.onError.addListener((e) => console.warn("NEOX routing:", e && e.message));
+// WebRTC goes only through the proxy (Tor or the VPN), so a call can't reveal the real address.
+// The desktop sets the same in its prefs; on Android the add-on sets it (permission "privacy").
+if (browser.privacy && browser.privacy.network && browser.privacy.network.webRTCIPHandlingPolicy) {
+  browser.privacy.network.webRTCIPHandlingPolicy.set({ value: "disable_non_proxied_udp" }).catch(() => {});
+}
 
 // ---------------------------------------------------------------- search
 async function setSearch(id) {
@@ -88,17 +97,26 @@ async function torOff() {
   broadcast();
 }
 
-// last private window closed: Tor mode ends and NEOX's Tor stops
-browser.windows.onRemoved.addListener(async () => {
-  if (!state.tor.mode) return;
-  const wins = await browser.windows.getAll();
-  if (!wins.some((w) => w.incognito)) await torOff();
-});
-
-browser.commands.onCommand.addListener((name) => { if (name === "new-tor-window") torWindow(); });
+// desktop: the last private window closed, so Tor mode ends and NEOX's Tor stops
+// (on Android the app opens and closes Tor tabs itself and has no windows or shortcuts here)
+if (browser.windows && browser.windows.onRemoved) {
+  browser.windows.onRemoved.addListener(async () => {
+    if (!state.tor.mode) return;
+    const wins = await browser.windows.getAll();
+    if (!wins.some((w) => w.incognito)) await torOff();
+  });
+}
+if (browser.commands && browser.commands.onCommand) {
+  browser.commands.onCommand.addListener((name) => { if (name === "new-tor-window") torWindow(); });
+}
 
 // the app (Android) reports Tor and VPN state
 function onAppState(m) {
+  if (typeof m.shields === "boolean") state.shields = m.shields;
+  if (m.tor) {
+    // Android: private tabs go through Tor while the app's Tor mode is on
+    state.tor.mode = !!m.tor.mode;
+  }
   if (m.tor) Object.assign(state.tor, { state: m.tor.state, port: m.tor.port || null, error: m.tor.error || null });
   if (m.vpn) {
     state.vpn.available = true;

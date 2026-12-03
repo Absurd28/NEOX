@@ -24,6 +24,7 @@ function render(s) {
   $("engine").textContent = engineName();
   $("q").placeholder = `Search with ${engineName()} or type an address`;
   if (!s.search && !sessionStorage.getItem("chooserSkipped")) showChooser();
+  if (!browser.management && typeof s.shields === "boolean") shieldsChip(s.shields);
 
   // the Tor banner, in private windows while Tor mode is on
   const torWin = browser.extension.inIncognitoContext && s.tor.mode;
@@ -72,7 +73,7 @@ $("search").addEventListener("submit", async (ev) => {
 });
 
 // top sites (not in private windows: they would show the normal window's history)
-if (!browser.extension.inIncognitoContext) {
+if (browser.topSites && !browser.extension.inIncognitoContext) {
   browser.topSites.get({ limit: 8 }).then((sites) => {
     $("sites").innerHTML = sites.map((s) => {
       let host = "";
@@ -82,10 +83,16 @@ if (!browser.extension.inIncognitoContext) {
   }).catch(() => {});
 }
 
-// Shields is uBlock Origin: say "on" only if it really is installed and enabled
-(browser.management ? browser.management.get(UBO) : Promise.reject(new Error("no management API")))
-  .then((a) => { $("chip-shields").textContent = a.enabled ? "🛡️ Shields: ads and trackers blocked" : "🛡️ Shields off"; $("chip-shields").className = a.enabled ? "on" : "bad"; })
-  .catch(() => { $("chip-shields").textContent = "🛡️ Shields not installed"; $("chip-shields").className = "bad"; });
+// Shields is uBlock Origin: say "on" only if it really is installed and enabled. The desktop asks
+// the add-on manager; on Android the app knows and tells the background (state.shields).
+function shieldsChip(enabled, installed = true) {
+  $("chip-shields").textContent = !installed ? "🛡️ Shields not installed"
+    : enabled ? "🛡️ Shields: ads and trackers blocked" : "🛡️ Shields off";
+  $("chip-shields").className = installed && enabled ? "on" : "bad";
+}
+if (browser.management) {
+  browser.management.get(UBO).then((a) => shieldsChip(a.enabled)).catch(() => shieldsChip(false, false));
+}
 
 const port = browser.runtime.connect({ name: "neox-page" });
 port.onMessage.addListener((m) => { if (m.type === "state") render(m.state); });

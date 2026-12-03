@@ -7,6 +7,14 @@ NEOX_VERSION=0.1.0
 # Shields: uBlock Origin, Mozilla-signed Firefox build from gorhill/uBlock's GitHub release
 UBO_VERSION=1.77.4
 UBO_SHA256=5ffd52b863d5a02a639423e90252f7a7f8866c5599e360970f4d1f69dfc4b74a
+# Tor for private windows: the Tor Expert Bundle of the Tor Browser release below, from
+# archive.torproject.org (sha256sums-signed-build.txt, signature by the Tor Browser Developers key
+# EF6E286DDA85EA2A4BA7DE684E2C6E8793298290 checked with gpg when this pin was set)
+TOR_BUNDLE_VERSION=16.0.3
+TOR_BUNDLE_LINUX_X86_64_SHA256=a3fae0d3c263b81ba09e3446bd2af92bc9f8f6edf5bd8f16ab666c6140dc29f7
+TOR_BUNDLE_WINDOWS_X86_64_SHA256=b70cabe2b93b5b1fd144466e42afaabe7a1a470228912657b3b5776e9cb7a9f1
+TOR_BUNDLE_MACOS_AARCH64_SHA256=0afc78ae11288edd5e5cbb6f3ca45ede0505f275aabd95ccccd620630ee59e28
+TOR_BUNDLE_MACOS_X86_64_SHA256=57b86966733bc1abf7f2aedaad95a94f4dd79517bdadf9028260f2ac97204a8a
 # geckodriver, for the smoke tests (tests/smoke/smoke.py), from mozilla/geckodriver's GitHub release
 GECKODRIVER_VERSION=0.37.1
 GECKODRIVER_LINUX64_SHA256=e815130ea95983e162ae91843b48d3a3ce991735635fce83a647afde21e09f7e

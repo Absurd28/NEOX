@@ -25,6 +25,8 @@ install -d "$STAGE/usr/lib" "$STAGE/usr/bin" "$STAGE/usr/sbin" "$STAGE/usr/share
 echo "== NEOX from $(basename "$TARBALL")"
 tar -xf "$TARBALL" -C "$STAGE/usr/lib"
 [ -x "$STAGE/usr/lib/neox/neox" ] || { echo "the tarball has no neox/neox" >&2; exit 1; }
+# the tarball's own Tor is for other distributions; the .deb uses Debian's tor, which gets updates
+rm -rf "$STAGE/usr/lib/neox/tor"
 ln -s ../lib/neox/neox "$STAGE/usr/bin/neox"
 install -m644 "$HERE/neox.desktop" "$STAGE/usr/share/applications/neox.desktop"
 for s in 16 32 48 64 128; do

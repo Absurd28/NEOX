@@ -9,3 +9,5 @@ android/app/build/
 android/build/
 *.jks
 *.keystore
+.kotlin/
+android/app/src/main/assets/extensions/

@@ -54,9 +54,15 @@ async function findTor() {
 
 async function launch(exe, port, dataDir) {
   const dir = PathUtils.parent(exe);
+  // NEOX's own Tor carries its GeoIP files next to it; a system tor knows where its own are
+  const geoip = [];
+  if (await exists(PathUtils.join(dir, "geoip"))) {
+    geoip.push("--GeoIPFile", PathUtils.join(dir, "geoip"), "--GeoIPv6File", PathUtils.join(dir, "geoip6"));
+  }
   const proc = await lazy.Subprocess.call({
     command: exe,
     arguments: [
+      ...geoip,
       "--SocksPort", `127.0.0.1:${port} IsolateSOCKSAuth`,
       "--DataDirectory", dataDir,
       "--ClientOnly", "1",
