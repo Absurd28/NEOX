@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 172 42" width="172" height="42">
+  <defs>
+    <linearGradient id="w" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7cc4ff"/><stop offset="0.55" stop-color="#b48cff"/><stop offset="1" stop-color="#59c38a"/>
+    </linearGradient>
+  </defs>
+  <!-- N E O X drawn as strokes, so no font is needed -->
+  <g fill="none" stroke="url(#w)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 36 V6 L34 36 V6"/>
+    <path d="M70 6 H48 V36 H70 M48 21 H66"/>
+    <ellipse cx="98" cy="21" rx="14" ry="15"/>
+    <path d="M128 6 L158 36 M158 6 L128 36"/>
+  </g>
+</svg>

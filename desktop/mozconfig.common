@@ -1,0 +1,24 @@
+# NEOX: Gecko (Firefox ESR source) built as NEOX. Shared by every desktop target.
+ac_add_options --enable-application=browser
+ac_add_options --with-branding=browser/branding/neox
+ac_add_options --with-app-name=neox
+ac_add_options --with-app-basename=NEOX
+ac_add_options --with-distribution-id=io.github.absurd28.neox
+ac_add_options --enable-release
+ac_add_options --enable-optimize
+ac_add_options --disable-debug
+ac_add_options --disable-tests
+# NEOX 0.1 has no update server and sends no crash reports
+ac_add_options --disable-updater
+ac_add_options --disable-crashreporter
+# toolchains (clang, rust, sysroot, cbindgen, nasm, node) fetched by Gecko's own build system
+ac_add_options --enable-bootstrap
+if [ -n "$NEOX_SCCACHE" ]; then ac_add_options --with-ccache=sccache; fi
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-neox
+# the vendor name (profile folder, application.ini) is set by patches/0001-app-vendor.patch
+export MOZ_APP_REMOTINGNAME=neox
+# Telemetry reporting is compiled in only for Mozilla's official builds, so it is off here.
+# Add-ons from the web still need Mozilla's signature; NEOX's own built-in add-ons (shipped
+# inside the app) do not.
+ac_add_options --with-unsigned-addon-scopes=app,system
+export MOZ_SOURCE_REPO=https://github.com/Absurd28/NEOX

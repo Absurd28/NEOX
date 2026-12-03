@@ -1,0 +1,2 @@
+# Linux x86_64 (built against Gecko's bootstrapped sysroot, so it runs on older glibc too)
+ac_add_options --target=x86_64-pc-linux-gnu

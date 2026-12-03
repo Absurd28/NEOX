@@ -1,0 +1,6 @@
+# Pinned inputs for the desktop build. Every download is checked against its SHA-256.
+# Gecko: Firefox ESR source from archive.mozilla.org (SHA256SUMS signed by Mozilla's release key,
+# checked with gpg when this pin was set).
+GECKO_VERSION=153.8.0esr
+GECKO_SHA256=824d5e0bbcae30825ee4ec3267d21018b01d33ac2fda50065de8c41153d4ec85
+NEOX_VERSION=0.1.0

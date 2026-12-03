@@ -1,0 +1,73 @@
+name: Desktop
+
+# Builds NEOX (Gecko ESR + NEOX's branding, patches and add-on) for each desktop target.
+# A full Gecko build takes hours, so it runs only when asked, or when desktop/ or shared/ change.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "spike/**"]
+    paths: ["desktop/**", "shared/**", ".github/workflows/desktop.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      NEOX_SCCACHE: "1"
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Disk
+        run: df -h / /mnt || true
+
+      # Gecko needs about 30 GB; the runner's / has about 14 GB free, and /mnt (if present) more.
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v2.0.0
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - name: Pick the work folder
+        run: |
+          df -h / /mnt || true
+          root=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
+          mnt=$(df -BG --output=avail /mnt 2>/dev/null | tail -1 | tr -dc 0-9 || echo 0)
+          if [ "${mnt:-0}" -gt "$root" ]; then
+            sudo mkdir -p /mnt/neox && sudo chown "$USER" /mnt/neox && echo "NEOX_WORK=/mnt/neox" >> "$GITHUB_ENV"
+          else
+            echo "NEOX_WORK=$HOME/neox-work" >> "$GITHUB_ENV"
+          fi
+
+      - name: Gecko source cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.NEOX_WORK }}/downloads
+          key: gecko-src-${{ hashFiles('desktop/VERSIONS') }}
+
+      - uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Build
+        run: desktop/build.sh linux-x86_64
+
+      - name: sccache stats
+        if: always()
+        run: sccache --show-stats || true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-x86_64
+          path: dist/*
+          if-no-files-found: error
