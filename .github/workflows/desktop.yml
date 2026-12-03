@@ -32,7 +32,7 @@ jobs:
       - name: Free disk space
         uses: jlumbroso/free-disk-space@v2.0.0
         with:
-          tool-cache: true
+          preinstalled-runtimes: true
           android: true
           dotnet: true
           haskell: true
@@ -60,7 +60,7 @@ jobs:
       - uses: mozilla-actions/sccache-action@v0.0.11
 
       - name: Build
-        run: desktop/build.sh linux-x86_64
+        run: bash desktop/build.sh linux-x86_64
 
       - name: sccache stats
         if: always()
