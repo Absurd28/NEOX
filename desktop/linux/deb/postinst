@@ -10,7 +10,7 @@ if [ "$1" = configure ]; then
     else
         systemctl enable neox-vpnd.service >/dev/null 2>&1 || true
     fi
-    command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
-    command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q /usr/share/icons/hicolor || true
+    if command -v update-desktop-database >/dev/null; then update-desktop-database -q /usr/share/applications || true; fi
+    if command -v gtk-update-icon-cache >/dev/null; then gtk-update-icon-cache -q /usr/share/icons/hicolor || true; fi
 fi
 exit 0
