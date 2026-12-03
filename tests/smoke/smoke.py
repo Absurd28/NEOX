@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+"""NEOX desktop smoke test: start an installed NEOX through geckodriver (WebDriver) and check what
+a person would get. Python standard library only, so it runs the same on Linux, Windows and macOS.
+
+    smoke.py --app <NEOX binary> --geckodriver <geckodriver> [--version 0.1.0] [--headless]
+             [--expect-vpn] [--expect-tor] [--offline]
+
+Checks (each one prints PASS or FAIL with what it saw):
+  app        the app calls itself NEOX (name, vendor, brand strings, window title), never Firefox
+  version    neox.version is the expected NEOX version; Gecko is the pinned ESR
+  prefs      NEOX's privacy defaults are the app's defaults
+  search     exactly NEOX's five engines, Startpage by default, no other engine
+  addons     NEOX's add-on is built in and allowed in private windows; Shields (uBlock Origin) is
+             installed, active and also allowed in private windows
+  home       new tabs and the home page are NEOX Home; on first run it offers the search chooser
+  gpc        Sec-GPC: 1 is sent and navigator.globalPrivacyControl is true
+  canvas     fingerprinting protection changes what a canvas reads back
+  shields    with Gecko's own tracking protection off, Shields alone blocks tracker scripts while a
+             library from a CDN still loads (needs the internet)
+  https      HTTPS-only turns http://example.com into https:// (needs the internet)
+  vpn        (--expect-vpn) the VPN panel reaches neox-vpnd through the org.neox.vpn helper
+  tor        (--expect-tor) a private window with Tor reaches the Tor network (needs the internet)
+"""
+from __future__ import annotations
+
+import argparse
+import http.server
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+
+ENGINES = ["Startpage", "Brave Search", "Mojeek", "Qwant", "Ecosia"]
+NEOX_ID = "neox@neox.browser"
+SHIELDS_ID = "uBlock0@raymondhill.net"
+TRACKERS = ["https://connect.facebook.net/en_US/fbevents.js", "https://www.googletagmanager.com/gtag/js?id=G-TEST"]
+CDN = "https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"
+
+results: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> bool:
+    results.append((name, ok, detail))
+    print(f"{'PASS' if ok else 'FAIL'}  {name:8} {detail}", flush=True)
+    return ok
+
+
+# ------------------------------------------------------------------ a page server on this computer
+class Pages(http.server.BaseHTTPRequestHandler):
+    seen: dict[str, dict] = {}
+
+    def do_GET(self):  # noqa: N802 (http.server's name)
+        Pages.seen[self.path.split("?")[0]] = {k.lower(): v for k, v in self.headers.items()}
+        body = b"<!doctype html><meta charset=utf-8><title>NEOX smoke</title><p id=hello>hello</p>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+def serve() -> tuple[http.server.ThreadingHTTPServer, str]:
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+# ------------------------------------------------------------------ a small WebDriver client
+class WebDriverError(Exception):
+    pass
+
+
+class Driver:
+    def __init__(self, url: str):
+        self.url, self.sid = url, None
+
+    def call(self, method: str, path: str, body: dict | None = None, timeout: float = 120):
+        data = json.dumps(body if body is not None else {}).encode() if method == "POST" else None
+        req = urllib.request.Request(self.url + path, data=data, method=method,
+                                     headers={"Content-Type": "application/json; charset=utf-8"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read())["value"]
+        except urllib.error.HTTPError as e:
+            v = json.loads(e.read() or b"{}").get("value", {})
+            raise WebDriverError(f"{v.get('error')}: {v.get('message')}") from None
+
+    def s(self, method: str, path: str, body: dict | None = None, timeout: float = 120):
+        return self.call(method, f"/session/{self.sid}{path}", body, timeout)
+
+    def start(self, caps: dict) -> dict:
+        v = self.call("POST", "/session", {"capabilities": {"alwaysMatch": caps}}, timeout=180)
+        self.sid = v["sessionId"]
+        return v["capabilities"]
+
+    def context(self, ctx: str) -> None:
+        self.s("POST", "/moz/context", {"context": ctx})
+
+    def run(self, script: str, *args, timeout: float = 120):
+        """Run script (its body may await; its return value comes back)."""
+        return self.s("POST", "/execute/sync", {"script": f"return (async () => {{ {script} }})();",
+                                                "args": list(args)}, timeout)
+
+    def go(self, url: str) -> None:
+        self.s("POST", "/url", {"url": url})
+
+    def where(self) -> str:
+        return self.s("GET", "/url")
+
+    def quit(self) -> None:
+        if self.sid:
+            try:
+                self.call("DELETE", f"/session/{self.sid}", timeout=30)
+            except (OSError, WebDriverError):
+                pass
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def wait_for(fn, seconds: float, step: float = 1.0):
+    """Call fn until it returns something true, or the time is up (then return its last value)."""
+    end = time.time() + seconds
+    while True:
+        v = fn()
+        if v or time.time() > end:
+            return v
+        time.sleep(step)
+
+
+# ------------------------------------------------------------------ checks
+BRAND_FTL = "resource:///localization/en-US/branding/brand.ftl"
+BRANDINGS_FTL = "resource://gre/localization/en-US/toolkit/branding/brandings.ftl"
+FEATURES = ["-firefoxview-brand-name", "-firefox-home-brand-name", "-screenshots-brand-name",
+            "-translations-brand-name", "-firefox-suggest-brand-name", "-firefoxlabs-brand-name"]
+
+
+def ftl_terms(text: str) -> dict[str, str]:
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r"^(-[\w-]+)\s*=\s*(.*)$", line)
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+    return out
+
+
+def check_app(d: Driver, args) -> None:
+    d.context("chrome")
+    info = d.run("""
+        const bundle = Services.strings.createBundle("chrome://branding/locale/brand.properties");
+        const prop = (k) => { try { return bundle.GetStringFromName(k); } catch (e) { return null; } };
+        const text = async (u) => { try { return await (await fetch(u)).text(); } catch (e) { return "ERROR " + e; } };
+        const win = Services.wm.getMostRecentWindow("navigator:browser");
+        return {name: Services.appinfo.name, vendor: Services.appinfo.vendor,
+                short: prop("brandShortName"), full: prop("brandFullName"),
+                brand: await text(arguments[0]), brandings: await text(arguments[1]),
+                title: win ? win.document.title : "", gecko: Services.appinfo.platformVersion,
+                neox: Services.prefs.getDefaultBranch("").getStringPref("neox.version", "")};""",
+                 BRAND_FTL, BRANDINGS_FTL)
+    terms = ftl_terms(info["brand"])
+    features = ftl_terms(info["brandings"])
+    names = {"app": info["name"], "vendor": info["vendor"], "short": info["short"], "full": info["full"],
+             "brand.ftl short": terms.get("-brand-short-name"),
+             "brand.ftl full": terms.get("-brand-full-name"), "brand.ftl vendor": terms.get("-vendor-short-name")}
+    wrong = {k: v for k, v in names.items() if v != "NEOX"}
+    stray = [f"{k} = {v}" for k, v in terms.items() if re.search(r"firefox|mozilla", v, re.I)]
+    stray += [f"{k} = {features.get(k)}" for k in FEATURES if not (features.get(k) or "").startswith("NEOX")]
+    title_ok = "NEOX" in info["title"] and not re.search(r"firefox|mozilla", info["title"], re.I)
+    check("app", not wrong and not stray and title_ok,
+          f"window {info['title']!r}" + (f"; not NEOX: {wrong}" if wrong else "") +
+          (f"; still Firefox/Mozilla: {stray[:6]}" if stray else ""))
+    want = args.version
+    check("version", info["neox"] == want and info["gecko"].startswith(args.gecko),
+          f"NEOX {info['neox']!r} (want {want!r}), Gecko {info['gecko']}")
+
+
+def check_prefs(d: Driver) -> None:
+    d.context("chrome")
+    got = d.run("""
+        const b = Services.prefs.getDefaultBranch("");
+        const v = (n) => { try { const t = b.getPrefType(n);
+          return t === b.PREF_BOOL ? b.getBoolPref(n) : t === b.PREF_INT ? b.getIntPref(n) :
+                 t === b.PREF_STRING ? b.getStringPref(n) : null; } catch (e) { return null; } };
+        return Object.fromEntries(arguments[0].map((n) => [n, v(n)]));""",
+                ["dom.security.https_only_mode", "network.cookie.cookieBehavior", "browser.contentblocking.category",
+                 "privacy.fingerprintingProtection", "privacy.globalprivacycontrol.enabled",
+                 "toolkit.telemetry.enabled", "datareporting.healthreport.uploadEnabled", "app.normandy.enabled",
+                 "network.proxy.failover_direct", "identity.fxaccounts.enabled", "browser.search.suggest.enabled"])
+    want = {"dom.security.https_only_mode": True, "network.cookie.cookieBehavior": 5,
+            "browser.contentblocking.category": "strict", "privacy.fingerprintingProtection": True,
+            "privacy.globalprivacycontrol.enabled": True, "toolkit.telemetry.enabled": False,
+            "datareporting.healthreport.uploadEnabled": False, "app.normandy.enabled": False,
+            "network.proxy.failover_direct": False, "identity.fxaccounts.enabled": False,
+            "browser.search.suggest.enabled": False}
+    bad = {k: got.get(k) for k, v in want.items() if got.get(k) != v}
+    check("prefs", not bad, "all as NEOX sets them" if not bad else f"differs: {bad}")
+
+
+def check_search(d: Driver) -> None:
+    d.context("chrome")
+    s = d.run("""
+        const {SearchService} = ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs");
+        await SearchService.init();
+        const visible = (await SearchService.getVisibleEngines()).map((e) => e.name);
+        const all = (await SearchService.getEngines()).map((e) => e.name);
+        return {visible, all, def: (await SearchService.getDefault()).name,
+                priv: (await SearchService.getDefaultPrivate()).name};""")
+    other = [n for n in s["all"] if n not in ENGINES]
+    ok = sorted(s["visible"]) == sorted(ENGINES) and s["def"] == "Startpage" and not other
+    check("search", ok, f"engines {s['visible']}, default {s['def']}, private {s['priv']}, others {other}")
+
+
+def check_addons(d: Driver) -> None:
+    d.context("chrome")
+
+    def state():
+        return d.run("""
+            const {AddonManager} = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
+            const out = {};
+            for (const id of arguments[0]) {
+              const a = await AddonManager.getAddonByID(id);
+              const p = WebExtensionPolicy.getByID(id);
+              out[id] = a ? {active: a.isActive, hidden: a.hidden, builtin: a.isBuiltin, version: a.version,
+                             privateOK: !!(p && p.privateBrowsingAllowed)} : null;
+            }
+            return out;""", [NEOX_ID, SHIELDS_ID])
+
+    def ready():
+        st = state()
+        n, u = st[NEOX_ID], st[SHIELDS_ID]
+        return st if (n and n["active"] and n["privateOK"] and u and u["active"] and u["privateOK"]) else None
+
+    st = wait_for(ready, 60, 2) or state()
+    n, u = st[NEOX_ID], st[SHIELDS_ID]
+    ok = bool(n and n["active"] and n["builtin"] and n["privateOK"] and u and u["active"] and u["privateOK"])
+    check("addons", ok, f"NEOX {n}, Shields {u}")
+
+
+def ext_page(d: Driver, path: str) -> str:
+    d.context("chrome")
+    return d.run("return WebExtensionPolicy.getByID(arguments[0]).getURL(arguments[1]);", NEOX_ID, path)
+
+
+def page_message(d: Driver, msg: dict, timeout: float = 120):
+    """Send a runtime message from a NEOX page (content context) to NEOX's background."""
+    d.context("content")
+    raw = d.run("""
+        const w = window.wrappedJSObject;
+        const r = await w.browser.runtime.sendMessage(w.JSON.parse(arguments[0]));
+        return w.JSON.stringify(r);""", json.dumps(msg), timeout=timeout)
+    return json.loads(raw)
+
+
+def check_home(d: Driver) -> None:
+    home = ext_page(d, "home/home.html")
+    d.context("chrome")
+    urls = d.run("""
+        const {AboutNewTab} = ChromeUtils.importESModule("resource:///modules/AboutNewTab.sys.mjs");
+        const {HomePage} = ChromeUtils.importESModule("resource:///modules/HomePage.sys.mjs");
+        return {newtab: AboutNewTab.newTabURL, home: HomePage.get()};""")
+    d.context("content")
+    d.go(home)
+    page = wait_for(lambda: d.run("""
+        const c = document.getElementById("chooser"), q = document.getElementById("q");
+        const names = [...document.querySelectorAll("#engines button, #engines [data-id]")].map((e) => e.textContent);
+        return q && c ? {title: document.title, chooser: !c.hidden, engines: names.join(" | ")} : null;"""), 15)
+    ok = urls["newtab"] == home and urls["home"] == home and bool(page) and page["chooser"]
+    check("home", ok, f"new tab {urls['newtab'] == home}, home page {urls['home'] == home}, page {page}")
+
+
+def check_gpc(d: Driver, base: str) -> None:
+    d.context("content")
+    d.go(base + "/gpc")
+    js = d.run("return navigator.globalPrivacyControl;")
+    hdr = Pages.seen.get("/gpc", {}).get("sec-gpc")
+    check("gpc", js is True and hdr == "1", f"navigator.globalPrivacyControl={js}, Sec-GPC={hdr!r}")
+
+
+CANVAS = """const c = document.createElement("canvas"); c.width = 220; c.height = 60;
+  const x = c.getContext("2d"); x.textBaseline = "top"; x.font = "16px sans-serif"; x.fillStyle = "#f60";
+  x.fillRect(10, 10, 100, 30); x.fillStyle = "#069"; x.fillText("NEOX fingerprint 123", 4, 20);
+  return c.toDataURL();"""
+
+
+def set_pref(d: Driver, name: str, value) -> None:
+    d.context("chrome")
+    d.run("""const [n, v] = arguments;
+        if (v === null) Services.prefs.clearUserPref(n);
+        else if (typeof v === "boolean") Services.prefs.setBoolPref(n, v);
+        else if (typeof v === "number") Services.prefs.setIntPref(n, v);
+        else Services.prefs.setStringPref(n, v);""", name, value)
+
+
+def check_canvas(d: Driver, base: str) -> None:
+    d.context("content")
+    d.go(base + "/canvas")
+    on = d.run(CANVAS)
+    set_pref(d, "privacy.fingerprintingProtection", False)
+    d.context("content")
+    d.go(base + "/canvas?2")
+    off = d.run(CANVAS)
+    set_pref(d, "privacy.fingerprintingProtection", None)
+    check("canvas", on != off, "protected and unprotected readouts differ" if on != off else "the same readout")
+
+
+SCRIPTS = """const load = (u) => new Promise((res) => { const s = document.createElement("script");
+  s.src = u; s.onload = () => res("loaded"); s.onerror = () => res("blocked"); document.head.appendChild(s); });
+  const out = {}; for (const u of arguments[0]) out[u] = await load(u); return out;"""
+
+
+def check_shields(d: Driver, base: str) -> None:
+    # Gecko's own tracking protection blocks these trackers too; turn it off so only Shields is tested
+    etp = ["privacy.trackingprotection.enabled", "privacy.trackingprotection.pbmode.enabled",
+           "privacy.trackingprotection.socialtracking.enabled", "privacy.trackingprotection.cryptomining.enabled",
+           "privacy.trackingprotection.fingerprinting.enabled"]
+    for p in etp:
+        set_pref(d, p, False)
+    try:
+        def attempt():
+            d.context("content")
+            d.go(base + "/shields")
+            r = d.run(SCRIPTS, TRACKERS + [CDN])
+            return r if all(r[t] == "blocked" for t in TRACKERS) and r[CDN] == "loaded" else None
+        r = wait_for(attempt, 60, 5)       # Shields loads its filter lists on first start
+        if not r:
+            d.context("content")
+            r = d.run(SCRIPTS, TRACKERS + [CDN])
+            check("shields", False, f"{r}")
+        else:
+            check("shields", True, "trackers blocked, the CDN library loaded")
+    finally:
+        for p in etp:
+            set_pref(d, p, None)
+
+
+def check_https(d: Driver) -> None:
+    d.context("content")
+    try:
+        d.go("http://example.com/")
+        url = d.where()
+    except WebDriverError as e:
+        url = f"error {e}"
+    check("https", url.startswith("https://example.com"), f"http://example.com/ became {url}")
+
+
+def check_vpn(d: Driver) -> None:
+    d.context("content")
+    d.go(ext_page(d, "home/home.html"))
+    st = wait_for(lambda: page_message(d, {"type": "state"})["vpn"].get("available") and
+                  page_message(d, {"type": "state"}), 20, 2) or page_message(d, {"type": "state"})
+    vpn = st["vpn"]
+    r = page_message(d, {"type": "vpn", "method": "providers"})
+    ok = vpn.get("available") is True and r.get("ok") is not False
+    check("vpn", ok, f"panel state {vpn}, providers {str(r)[:160]}")
+
+
+def check_tor(d: Driver) -> None:
+    d.context("content")
+    d.go(ext_page(d, "home/home.html"))
+    before = set(d.s("GET", "/window/handles"))
+    page_message(d, {"type": "torWindow"}, timeout=240)
+    st = wait_for(lambda: (lambda s: s if s["tor"]["state"] in ("on", "error") else None)(
+        page_message(d, {"type": "state"})), 200, 5) or page_message(d, {"type": "state"})
+    tor = st["tor"]
+    if tor["state"] != "on":
+        check("tor", False, f"Tor did not start: {tor}")
+        return
+    new = [h for h in d.s("GET", "/window/handles") if h not in before]
+    if not new:
+        check("tor", False, "no private window opened")
+        return
+    main = d.s("GET", "/window")
+    d.s("POST", "/window", {"handle": new[0]})
+    d.context("content")
+    try:
+        d.go("https://check.torproject.org/api/ip")
+        body = d.run("return document.body.innerText;")
+    except WebDriverError as e:
+        body = f"error {e}"
+    d.s("DELETE", "/window")
+    d.s("POST", "/window", {"handle": main})
+    try:
+        is_tor = json.loads(body).get("IsTor") is True
+    except ValueError:
+        is_tor = False
+    check("tor", is_tor, f"Tor on port {tor['port']}; check.torproject.org says {body.strip()[:80]}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--app", required=True, help="the NEOX binary (neox, neox.exe, NEOX.app/Contents/MacOS/neox)")
+    ap.add_argument("--geckodriver", default=shutil.which("geckodriver") or "geckodriver")
+    ap.add_argument("--version", default=os.environ.get("NEOX_VERSION", "0.1.0"))
+    ap.add_argument("--gecko", default="153.", help="Gecko version prefix to expect")
+    ap.add_argument("--headless", action="store_true")
+    ap.add_argument("--expect-vpn", action="store_true")
+    ap.add_argument("--expect-tor", action="store_true")
+    ap.add_argument("--offline", action="store_true", help="skip the checks that need the internet")
+    args = ap.parse_args()
+
+    srv, base = serve()
+    port = free_port()
+    log = tempfile.NamedTemporaryFile("w+", suffix="-geckodriver.log", delete=False)
+    gd = subprocess.Popen([args.geckodriver, "--port", str(port), "--log", "info",
+                           # chrome-context checks (names, prefs, search, add-ons) need it
+                           "--allow-system-access"], stdout=log, stderr=subprocess.STDOUT)
+    d = Driver(f"http://127.0.0.1:{port}")
+    try:
+        if not wait_for(lambda: _up(d), 30, 0.5):
+            print("geckodriver did not start")
+            return 1
+        caps = d.start({"moz:firefoxOptions": {
+            "binary": os.path.abspath(args.app),
+            "args": ["-headless"] if args.headless else [],
+            # geckodriver turns these off for testing; NEOX's Shields come from the distribution folder
+            "prefs": {"extensions.installDistroAddons": True, "extensions.autoDisableScopes": 15},
+        }})
+        print(f"started {caps.get('browserName')} {caps.get('browserVersion')} on {caps.get('platformName')}")
+        steps = [lambda: check_app(d, args), lambda: check_prefs(d), lambda: check_search(d),
+                 lambda: check_addons(d), lambda: check_home(d), lambda: check_gpc(d, base),
+                 lambda: check_canvas(d, base)]
+        if not args.offline:
+            steps += [lambda: check_shields(d, base), lambda: check_https(d)]
+        if args.expect_vpn:
+            steps.append(lambda: check_vpn(d))
+        if args.expect_tor and not args.offline:
+            steps.append(lambda: check_tor(d))
+        for i, step in enumerate(steps):
+            try:
+                step()
+            except (WebDriverError, OSError, KeyError, TypeError, ValueError) as e:
+                check(f"step{i + 1}", False, f"{type(e).__name__}: {e}")
+    except (WebDriverError, OSError) as e:
+        check("start", False, str(e))
+    finally:
+        d.quit()
+        gd.terminate()
+        try:
+            gd.wait(20)
+        except subprocess.TimeoutExpired:
+            gd.kill()
+        srv.shutdown()
+    failed = [n for n, ok, _ in results if not ok]
+    print(f"\n{len(results) - len(failed)} of {len(results)} checks passed")
+    if failed:
+        log.seek(0)
+        print("---- geckodriver log (last 60 lines)")
+        print("".join(log.readlines()[-60:]))
+    return 1 if failed else 0
+
+
+def _up(d: Driver) -> bool:
+    try:
+        return bool(d.call("GET", "/status", timeout=2).get("ready", True))
+    except (OSError, WebDriverError, ValueError):
+        return False
+
+
+if __name__ == "__main__":
+    sys.exit(main())

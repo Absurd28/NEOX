@@ -43,6 +43,7 @@ python3 "$REPO/shared/tools/build_addon.py" "$HERE/addon" "$SRC/browser/extensio
 python3 "$REPO/shared/tools/make_search_config.py" "$REPO/shared/search.json"     "$SRC/services/settings/dumps/main/search-config-v2.json"
 python3 "$REPO/shared/tools/filter_search_icons.py" "$REPO/shared/search.json" "$SRC"
 python3 "$HERE/branding/make_branding.py" "$SRC"
+python3 "$HERE/branding/rebrand_strings.py" "$SRC"
 sed "s/@NEOX_VERSION@/$NEOX_VERSION/" "$HERE/neox/prefs.js" >> "$SRC/browser/branding/neox/pref/firefox-branding.js"
 
 echo "== NEOX patches"

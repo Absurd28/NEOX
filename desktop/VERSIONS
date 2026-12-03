@@ -7,3 +7,6 @@ NEOX_VERSION=0.1.0
 # Shields: uBlock Origin, Mozilla-signed Firefox build from gorhill/uBlock's GitHub release
 UBO_VERSION=1.77.4
 UBO_SHA256=5ffd52b863d5a02a639423e90252f7a7f8866c5599e360970f4d1f69dfc4b74a
+# geckodriver, for the smoke tests (tests/smoke/smoke.py), from mozilla/geckodriver's GitHub release
+GECKODRIVER_VERSION=0.37.1
+GECKODRIVER_LINUX64_SHA256=e815130ea95983e162ae91843b48d3a3ce991735635fce83a647afde21e09f7e

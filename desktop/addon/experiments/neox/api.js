@@ -10,19 +10,25 @@
  *    tor on Linux), only while a private window with Tor is open. Tor's SOCKS port is on
  *    127.0.0.1; NEOX's add-on routes private windows through it. __OwningControllerProcess makes
  *    Tor exit if NEOX does.
+ *  - shieldsInPrivate: Shields (uBlock Origin) also works in private windows. Done once, the way
+ *    about:addons does it, so the user can still turn it off there.
  */
 "use strict";
 
-/* global ExtensionAPI, Services, ChromeUtils, PathUtils, IOUtils, Ci */
+/* global ExtensionAPI, Services, ChromeUtils, PathUtils, IOUtils, Ci, WebExtensionPolicy */
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
+  AddonManager: "resource://gre/modules/AddonManager.sys.mjs",
   AppConstants: "resource://gre/modules/AppConstants.sys.mjs",
+  ExtensionPermissions: "resource://gre/modules/ExtensionPermissions.sys.mjs",
   ExtensionUtils: "resource://gre/modules/ExtensionUtils.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   Subprocess: "resource://gre/modules/Subprocess.sys.mjs",
 });
 
+const SHIELDS_ID = "uBlock0@raymondhill.net";
+const SHIELDS_PRIVATE_DONE = "neox.shields.privateGranted";
 const TOR_PORTS = [9155, 9156, 9157, 9158, 9159];
 const TOR_TIMEOUT_MS = 180000;
 let tor = { state: "off", port: null, proc: null, starting: null, error: null };
@@ -151,6 +157,18 @@ this.neox = class extends ExtensionAPI {
 
         async torStatus() {
           return { state: tor.state, port: tor.port, error: tor.error };
+        },
+
+        async shieldsInPrivate() {
+          if (Services.prefs.getBoolPref(SHIELDS_PRIVATE_DONE, false)) return { changed: false };
+          const addon = await lazy.AddonManager.getAddonByID(SHIELDS_ID);
+          if (!addon) return { changed: false, installed: false };
+          const policy = WebExtensionPolicy.getByID(SHIELDS_ID);
+          await lazy.ExtensionPermissions.add(SHIELDS_ID,
+            { permissions: ["internal:privateBrowsingAllowed"], origins: [] }, policy && policy.extension);
+          Services.prefs.setBoolPref(SHIELDS_PRIVATE_DONE, true);
+          if (addon.isActive) await addon.reload();
+          return { changed: true };
         },
       },
     };

@@ -18,7 +18,8 @@ import configparser
 import re
 import subprocess
 import sys
-import zipfile
+import struct
+import zlib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -99,13 +100,23 @@ def check_source() -> list[str]:
 
 
 def omni_text(omni: Path, names: list[str]) -> dict[str, str]:
-    """Read files out of an omni.ja (a zip Gecko lays out its own way; Python's zipfile reads it)."""
-    out = {}
-    with zipfile.ZipFile(omni) as z:
-        have = set(z.namelist())
-        for n in names:
-            if n in have:
-                out[n] = z.read(n).decode("utf-8", "replace")
+    """Read files out of an omni.ja. Gecko lays these zips out its own way (the central directory
+    first), which Python's zipfile refuses, so this walks the local file headers instead."""
+    data = omni.read_bytes()
+    want, out, pos = set(names), {}, 0
+    while want:
+        pos = data.find(b"PK", pos)
+        if pos < 0:
+            break
+        (_, _, flags, method, _, _, _, csize, _, nlen, xlen) = struct.unpack_from("<IHHHHHIIIHH", data, pos)
+        name = data[pos + 30:pos + 30 + nlen].decode("utf-8", "replace")
+        body = pos + 30 + nlen + xlen
+        if name in want and not flags & 0x08:
+            raw = data[body:body + csize]
+            text = zlib.decompress(raw, -15) if method == 8 else raw
+            out[name] = text.decode("utf-8", "replace")
+            want.discard(name)
+        pos = body + (csize if not flags & 0x08 else 0) if nlen else pos + 4
     return out
 
 
@@ -120,13 +131,15 @@ def check_built(app: Path) -> list[str]:
         if got != want:
             bad.append(f"application.ini App.{key} is {got!r}, want {want!r}")
 
-    gre = omni_text(app / "omni.ja", ["defaults/settings/main/search-config-v2.json"])
+    dump = "defaults/settings/main/search-config-v2.json"
+    gre = omni_text(app / "omni.ja", [dump, "localization/en-US/toolkit/branding/brandings.ftl"])
     browser = omni_text(app / "browser/omni.ja", ["localization/en-US/branding/brand.ftl",
                                                    "chrome/en-US/locale/branding/brand.properties",
-                                                   "defaults/preferences/firefox-branding.js"])
-    search = gre.get("defaults/settings/main/search-config-v2.json")
+                                                   "defaults/preferences/firefox-branding.js", dump])
+    # the browser's remote-settings dumps are in browser/omni.ja (DIST_SUBDIR browser)
+    search = browser.get(dump) or gre.get(dump)
     if search is None:
-        bad.append("omni.ja has no defaults/settings/main/search-config-v2.json")
+        bad.append(f"neither omni.ja has {dump}")
     else:
         if FORBIDDEN.search(search) or re.search(r"duckduckgo", search, re.I):
             bad.append("the built search list mentions DuckDuckGo")
@@ -140,6 +153,11 @@ def check_built(app: Path) -> list[str]:
         for n, line in enumerate(ftl.splitlines(), 1):
             if BRAND.search(line) and not comment(line):
                 bad.append(f"built brand.ftl:{n}: {line.strip()}")
+    features = gre.get("localization/en-US/toolkit/branding/brandings.ftl", "")
+    for term in ("firefoxview", "firefox-home", "screenshots", "translations", "firefox-suggest", "firefoxlabs"):
+        m = re.search(rf"^-{term}-brand-name\s*=\s*(.*)$", features, re.M)
+        if not m or not m.group(1).startswith("NEOX"):
+            bad.append(f"built brandings.ftl: -{term}-brand-name is {m.group(1) if m else 'missing'}")
     prefs = browser.get("defaults/preferences/firefox-branding.js", "")
     if 'pref("neox.version"' not in prefs:
         bad.append("NEOX's prefs are not in the built branding prefs")

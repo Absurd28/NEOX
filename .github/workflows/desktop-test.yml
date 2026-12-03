@@ -1,0 +1,72 @@
+name: Desktop tests
+
+# Installs and tests the packages a Desktop run built, on a runner of each package's own OS. Starts
+# when a Desktop run finishes; "Run workflow" with a run id tests an earlier build again (so a
+# change to the tests needs no new Gecko build).
+on:
+  workflow_run:
+    workflows: [Desktop]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Desktop run to test (the number in its URL)"
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  linux:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          path: dist
+          merge-multiple: true
+
+      - name: geckodriver
+        run: |
+          . desktop/VERSIONS
+          curl -fsSL -o gd.tgz "https://github.com/mozilla/geckodriver/releases/download/v$GECKODRIVER_VERSION/geckodriver-v$GECKODRIVER_VERSION-linux64.tar.gz"
+          echo "$GECKODRIVER_LINUX64_SHA256  gd.tgz" | sha256sum -c
+          sudo tar -xzf gd.tgz -C /usr/local/bin geckodriver
+          ls -la dist
+
+      - name: "tar.xz: unpack, check the files, smoke test"
+        run: |
+          mkdir -p tarball && tar -xf dist/NEOX-*-linux-x86_64.tar.* -C tarball
+          python3 tests/no_traces.py --built tarball/neox
+          python3 tests/smoke/smoke.py --app tarball/neox/neox --headless
+
+      - name: ".deb: install"
+        run: sudo apt-get update -q && sudo apt-get install -y ./dist/neox-browser_*_amd64.deb
+
+      - name: ".deb: VPN service, its helper, smoke test with VPN and Tor"
+        run: |
+          systemctl is-active neox-vpnd
+          test -f /usr/lib/mozilla/native-messaging-hosts/org.neox.vpn.json
+          python3 tests/no_traces.py --built /usr/lib/neox
+          python3 tests/smoke/smoke.py --app /usr/bin/neox --headless --expect-vpn --expect-tor
+
+      - name: ".deb: remove and purge, nothing left behind"
+        run: |
+          sudo apt-get remove -y neox-browser
+          if systemctl is-active --quiet neox-vpnd; then echo "neox-vpnd still runs"; exit 1; fi
+          for f in /usr/lib/neox /usr/lib/neox-vpn /usr/bin/neox /usr/sbin/neox-vpnd \
+                   /usr/lib/mozilla/native-messaging-hosts/org.neox.vpn.json /usr/share/applications/neox.desktop \
+                   /usr/lib/systemd/system/neox-vpnd.service /usr/share/polkit-1/actions/org.neox.vpn.policy; do
+            if [ -e "$f" ]; then echo "left behind: $f"; exit 1; fi
+          done
+          sudo apt-get purge -y neox-browser
+          if [ -e /var/lib/neox-vpn ]; then echo "left behind: /var/lib/neox-vpn"; exit 1; fi
+          echo "removed cleanly"

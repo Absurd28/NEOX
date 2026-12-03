@@ -17,8 +17,17 @@ const ready = (async () => {
   state.companionAllowed = !!saved.companionAllowed;
   if (saved.vpnHold) { state.vpn.held = true; }      // dropped before NEOX closed: keep blocking
   NeoxPlatform.onAppState(onAppState);
-  if (NeoxPlatform.kind === "desktop") connectVpnHost();
+  if (NeoxPlatform.kind === "desktop") { connectVpnHost(); shieldsInPrivate(); }
 })();
+
+// Shields (uBlock Origin) also in private windows; it may be installed just after NEOX starts
+const SHIELDS_ID = "uBlock0@raymondhill.net";
+function shieldsInPrivate() {
+  browser.neox.shieldsInPrivate().catch((e) => console.warn("NEOX Shields in private windows:", e && e.message));
+}
+browser.management.onInstalled.addListener((info) => {
+  if (info.id === SHIELDS_ID && NeoxPlatform.kind === "desktop") shieldsInPrivate();
+});
 
 function publicState() {
   return {
