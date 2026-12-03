@@ -8,7 +8,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(dirname "$HERE")"
 TARGET="${1:?usage: build.sh <target>}"
 [ -f "$HERE/mozconfig.$TARGET" ] || { echo "unknown target $TARGET" >&2; exit 2; }
-# shellcheck source=VERSIONS
+# shellcheck source=SCRIPTDIR/VERSIONS
 . "$HERE/VERSIONS"
 WORK="${NEOX_WORK:-$REPO/build}"
 SRC="$WORK/gecko"
@@ -70,7 +70,7 @@ echo "   build took $(( ($(date +%s) - start) / 60 )) minutes"
 echo "== package"
 case "$TARGET" in
     linux-*)
-        pkg=$(ls obj-neox/dist/neox-*.tar.* | head -1)
+        pkg=$(find obj-neox/dist -maxdepth 1 -name "neox-*.tar.*" | sort | head -1)
         ext="${pkg##*.tar.}"
         out="$DIST/NEOX-$NEOX_VERSION-$TARGET.tar.$ext"
         cp "$pkg" "$out"
