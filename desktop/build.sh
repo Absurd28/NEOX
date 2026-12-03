@@ -27,8 +27,25 @@ rm -rf "$SRC"
 mkdir -p "$SRC"
 tar -xJf "$tarball" -C "$SRC" --strip-components=1
 
-echo "== NEOX branding and patches"
+echo "== Shields: uBlock Origin $UBO_VERSION (pinned by SHA-256)"
+ubo="$WORK/downloads/uBlock0_$UBO_VERSION.firefox.signed.xpi"
+if [ ! -f "$ubo" ]; then
+    curl -fsSL --retry 3 -o "$ubo.part"         "https://github.com/gorhill/uBlock/releases/download/$UBO_VERSION/uBlock0_$UBO_VERSION.firefox.signed.xpi"
+    mv "$ubo.part" "$ubo"
+fi
+echo "$UBO_SHA256  $ubo" | sha256sum -c -
+mkdir -p "$SRC/browser/app/distribution/extensions"
+cp "$ubo" "$SRC/browser/app/distribution/extensions/uBlock0@raymondhill.net.xpi"
+
+echo "== NEOX's files, branding, search engines and prefs"
+cp -r "$HERE/gecko/." "$SRC/"
+python3 "$REPO/shared/tools/build_addon.py" "$HERE/addon" "$SRC/browser/extensions/neox/extension"
+python3 "$REPO/shared/tools/make_search_config.py" "$REPO/shared/search.json"     "$SRC/services/settings/dumps/main/search-config-v2.json"
+python3 "$REPO/shared/tools/filter_search_icons.py" "$REPO/shared/search.json" "$SRC"
 python3 "$HERE/branding/make_branding.py" "$SRC"
+sed "s/@NEOX_VERSION@/$NEOX_VERSION/" "$HERE/neox/prefs.js" >> "$SRC/browser/branding/neox/pref/firefox-branding.js"
+
+echo "== NEOX patches"
 for p in "$HERE"/patches/*.patch; do
     [ -e "$p" ] || continue
     echo "   $(basename "$p")"
@@ -37,6 +54,7 @@ done
 cat "$HERE/mozconfig.common" "$HERE/mozconfig.$TARGET" > "$SRC/mozconfig"
 export MOZCONFIG="$SRC/mozconfig"
 export MOZBUILD_STATE_PATH="${MOZBUILD_STATE_PATH:-$WORK/mozbuild}"
+if [ "${NEOX_PREPARE_ONLY:-0}" = 1 ]; then echo "prepared $SRC (NEOX_PREPARE_ONLY)"; exit 0; fi
 
 cd "$SRC"
 if [ "${NEOX_BOOTSTRAP:-1}" = 1 ]; then

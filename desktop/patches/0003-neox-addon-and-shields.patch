@@ -1,0 +1,23 @@
+--- a/browser/extensions/moz.build
++++ b/browser/extensions/moz.build
+@@ -9,6 +9,8 @@
+     "pictureinpicture",
+     "search-detection",
+     "newtab",
++    # NEOX's own built-in add-on
++    "neox",
+ ]
+ 
+ JAR_MANIFESTS += ["jar.mn"]
+--- a/browser/app/distribution/moz.build
++++ b/browser/app/distribution/moz.build
+@@ -8,3 +8,9 @@
+     FINAL_TARGET_FILES.distribution += [
+         "distribution.ini",
+     ]
++
++# NEOX: Shields is uBlock Origin (Mozilla-signed, pinned in desktop/VERSIONS), installed from the
++# app's distribution folder on first run.
++FINAL_TARGET_FILES.distribution.extensions += [
++    "extensions/uBlock0@raymondhill.net.xpi",
++]

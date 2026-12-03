@@ -1,0 +1,45 @@
+{
+  "default": "startpage",
+  "engines": [
+    {
+      "id": "startpage",
+      "name": "Startpage",
+      "search": "https://www.startpage.com/sp/search",
+      "param": "q",
+      "home": "https://www.startpage.com/",
+      "about": "Google's results, without tracking you."
+    },
+    {
+      "id": "brave",
+      "name": "Brave Search",
+      "search": "https://search.brave.com/search",
+      "param": "q",
+      "home": "https://search.brave.com/",
+      "about": "Its own independent index, no tracking."
+    },
+    {
+      "id": "mojeek",
+      "name": "Mojeek",
+      "search": "https://www.mojeek.com/search",
+      "param": "q",
+      "home": "https://www.mojeek.com/",
+      "about": "Its own independent index, no tracking. Smaller, so results can be thinner."
+    },
+    {
+      "id": "qwant",
+      "name": "Qwant",
+      "search": "https://www.qwant.com/",
+      "param": "q",
+      "home": "https://www.qwant.com/",
+      "about": "European search that doesn't profile you."
+    },
+    {
+      "id": "ecosia",
+      "name": "Ecosia",
+      "search": "https://www.ecosia.org/search",
+      "param": "q",
+      "home": "https://www.ecosia.org/",
+      "about": "Uses its ad income to plant trees."
+    }
+  ]
+}

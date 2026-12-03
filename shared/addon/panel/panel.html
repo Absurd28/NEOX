@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEOX</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header>
+  <img src="../icons/neox.svg" alt="">
+  <div><b>NEOX</b><span id="ver"></span></div>
+</header>
+<nav>
+  <button id="tab-protect" class="on">Protection</button>
+  <button id="tab-tor">Tor</button>
+  <button id="tab-vpn">VPN <i id="vpn-dot" class="dot"></i></button>
+</nav>
+
+<section id="protect" class="on">
+  <ul class="list">
+    <li id="p-shields">🛡️ <b>Shields</b><small>…</small></li>
+    <li class="on">🔒 <b>HTTPS-only</b><small>Pages load only over encrypted connections, or NEOX asks first.</small></li>
+    <li class="on">🍪 <b>Third-party cookies blocked</b><small>Sites can't follow you around with each other's cookies.</small></li>
+    <li class="on">🫥 <b>Fingerprinting protection</b><small>Canvas and other readings sites use to recognise your device are altered or blocked.</small></li>
+    <li class="on">✋ <b>Global Privacy Control</b><small>Tells every site you don't want your data sold or shared.</small></li>
+    <li class="on">📵 <b>No telemetry</b><small>NEOX sends no usage data or crash reports anywhere.</small></li>
+  </ul>
+  <div class="field"><span class="label">Search engine</span><select id="engine"></select></div>
+  <details class="more">
+    <summary>Companion apps</summary>
+    <label class="check"><input type="checkbox" id="companion"> Let a NEOX companion app (such as AIRA, when it is released) connect</label>
+    <p class="note">NEOX 0.1 only lets a companion say hello; it can't read or control your pages.</p>
+  </details>
+</section>
+
+<section id="tor">
+  <div class="vpn-card" id="tor-card">
+    <div class="vpn-head"><span class="flag">🧅</span>
+      <div><b id="tor-title">Tor is off</b><small id="tor-sub">Open a private window with Tor to start it.</small></div>
+      <span id="tor-pill" class="pill">off</span></div>
+  </div>
+  <div class="actions">
+    <button id="tor-open" class="primary">New private window with Tor</button>
+    <button id="tor-stop" hidden>Turn Tor off</button>
+  </div>
+  <p class="note">While Tor is on, every private window goes through the Tor network, and pages wait until it is ready.
+    NEOX with Tor hides your IP address, but it is not Tor Browser: it doesn't make every NEOX look the same to websites.
+    Shortcut: Alt+Shift+P.</p>
+</section>
+
+<section id="vpn">
+  <div id="vpn-none" class="vpn-card" hidden>
+    <div class="vpn-head"><span class="flag">🔐</span>
+      <div><b>NEOX VPN isn't on this system yet</b><small id="vpn-none-sub">It is in NEOX for Linux (.deb) and Android. For a private connection here, use a private window with Tor.</small></div></div>
+  </div>
+  <div id="vpn-ui">
+  <div class="vpn-card" id="vpn-card">
+    <div class="vpn-head">
+      <span id="vpn-flag" class="flag">🌐</span>
+      <div><b id="vpn-title">VPN is off</b><small id="vpn-sub">Pick a VPN and a place, then connect.</small></div>
+      <span id="vpn-pill" class="pill">off</span>
+    </div>
+    <div id="vpn-meta" class="vpn-meta"></div>
+    <div id="vpn-held" class="warn" hidden>The VPN dropped. NEOX is holding pages back so nothing goes out without it.
+      <span class="row"><button id="vpn-again">Reconnect</button><button id="vpn-release">Turn the VPN off</button></span></div>
+  </div>
+  <div class="field"><span class="label">VPN</span>
+    <div class="seg" id="vpn-backend">
+      <button data-b="riseup" class="on">Riseup<small>free</small></button>
+      <button data-b="tor">Tor<small>free</small></button>
+      <button data-b="wireguard">My WireGuard<small>your provider</small></button>
+    </div>
+  </div>
+  <div class="field"><label class="label" for="vpn-place">Place</label><select id="vpn-place"><option>loading…</option></select></div>
+  <div class="field">
+    <label class="check"><input type="checkbox" id="vpn-hop"> Change country every
+      <input type="number" id="vpn-mins" min="1" max="1440" value="10"> minutes</label>
+    <div id="vpn-hop-opts" hidden>
+      <div id="vpn-places" class="places"></div>
+      <label class="check"><input type="checkbox" id="vpn-random"> In random order</label>
+    </div>
+  </div>
+  <div id="vpn-wg" class="field" hidden>
+    <span class="label">Your WireGuard configs</span>
+    <div id="vpn-wg-list" class="wg-list"></div>
+    <label class="file">＋ Import .conf files<input type="file" id="vpn-wg-file" accept=".conf,text/plain" multiple></label>
+  </div>
+  <div class="actions">
+    <button id="vpn-connect" class="primary">Connect</button>
+    <button id="vpn-disconnect" hidden>Disconnect</button>
+    <button id="vpn-ip">Check my IP</button>
+  </div>
+  <div id="vpn-scope" class="scope" hidden>
+    <span class="label">Use the VPN for</span>
+    <button data-s="neox"><b>🧭 Only NEOX</b><small>This browser's pages. Other apps keep their normal connection.</small></button>
+    <button data-s="system"><b>🖥️ Whole computer</b><small>Every app on this computer goes through the VPN.</small></button>
+    <button data-s="" class="link">Cancel</button>
+  </div>
+  <div id="vpn-err" class="msg error" hidden></div>
+  <p class="note" id="vpn-note"></p>
+  </div>
+</section>
+<script src="panel.js"></script>
+</body>
+</html>

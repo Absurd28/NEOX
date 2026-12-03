@@ -1,0 +1,13 @@
+{
+  "hidden": true,
+  "experiment_apis": {
+    "neox": {
+      "schema": "experiments/neox/schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "script": "experiments/neox/api.js",
+        "paths": [["neox"]]
+      }
+    }
+  }
+}

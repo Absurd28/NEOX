@@ -1,0 +1,61 @@
+--- a/toolkit/components/search/SearchEngineSelector.sys.mjs
++++ b/toolkit/components/search/SearchEngineSelector.sys.mjs
+@@ -106,6 +106,8 @@
+     /**
+      * Records whether the listeners have been added or not.
+      */
++    // NEOX: never take Mozilla's remotely synced search configuration.
++    this.#listenerAdded = true;
+     if (!this.#listenerAdded) {
+       this.#remoteConfig.on("sync", this.#boundOnConfigurationUpdated);
+       this.#remoteConfigOverrides.on(
+@@ -327,26 +329,21 @@
+    *   An array of objects in the database, or an empty array if none
+    *   could be obtained.
+    */
++  // eslint-disable-next-line no-unused-vars
+   async #getConfiguration(firstTime = true) {
++    // NEOX: the search engines come only from NEOX's own list, shipped inside the app
++    // (defaults/settings/main/search-config-v2.json), never from Mozilla's remote settings.
+     let result = [];
+-    let failed = false;
+     try {
+-      result = await this.#remoteConfig.get({
+-        order: "id",
+-      });
++      let response = await fetch(
++        "resource://app/defaults/settings/main/search-config-v2.json"
++      );
++      result = (await response.json()).data;
+     } catch (ex) {
+       lazy.logConsole.error(ex);
+-      failed = true;
+     }
+     if (!result.length) {
+       lazy.logConsole.error("Received empty search configuration!");
+-      failed = true;
+-    }
+-    // If we failed, or the result is empty, try loading from the local dump.
+-    if (firstTime && failed) {
+-      await this.#remoteConfig.db.clear();
+-      // Now call this again.
+-      return this.#getConfiguration(false);
+     }
+     return result;
+   }
+@@ -409,13 +406,8 @@
+    *   could be obtained.
+    */
+   async #getConfigurationOverrides() {
+-    let result = [];
+-    try {
+-      result = await this.#remoteConfigOverrides.get();
+-    } catch (ex) {
+-      // This data is remote only, so we just return an empty array if it fails.
+-    }
+-    return result;
++    // NEOX: no remote overrides.
++    return [];
+   }
+ 
+   /**

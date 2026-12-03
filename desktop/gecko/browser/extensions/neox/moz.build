@@ -1,0 +1,8 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# NEOX's own add-on (NEOX Home, search chooser, Shields/Tor/VPN panel), built in like Gecko's
+# other built-in add-ons: everything under builtin-addons/ is installed as a privileged add-on.
+# build.sh assembles extension/ from shared/addon and desktop/addon.
+JAR_MANIFESTS += ["jar.mn"]

@@ -1,0 +1,58 @@
+{
+  "manifest_version": 2,
+  "name": "NEOX",
+  "short_name": "NEOX",
+  "version": "0.1.0",
+  "description": "NEOX's own pages and features: NEOX Home, search choice, Shields, Tor and VPN.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "neox@neox.browser"
+    }
+  },
+  "icons": {
+    "48": "icons/neox-48.png",
+    "96": "icons/neox-96.png",
+    "128": "icons/neox-128.png"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "topSites",
+    "proxy",
+    "nativeMessaging",
+    "management",
+    "<all_urls>"
+  ],
+  "incognito": "spanning",
+  "background": {
+    "scripts": [
+      "lib/search.js",
+      "lib/route.js",
+      "lib/companion.js",
+      "background/platform.js",
+      "background/main.js"
+    ]
+  },
+  "chrome_url_overrides": {
+    "newtab": "home/home.html"
+  },
+  "chrome_settings_overrides": {
+    "homepage": "home/home.html"
+  },
+  "browser_action": {
+    "default_title": "NEOX: Shields, Tor and VPN",
+    "default_popup": "panel/panel.html",
+    "default_icon": {
+      "16": "icons/neox-16.png",
+      "32": "icons/neox-32.png"
+    }
+  },
+  "commands": {
+    "new-tor-window": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "New private window with Tor"
+    }
+  }
+}

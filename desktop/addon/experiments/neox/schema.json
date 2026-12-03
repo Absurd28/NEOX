@@ -1,0 +1,14 @@
+[
+  {
+    "namespace": "neox",
+    "description": "NEOX's own privileged functions (desktop): search engine choice and NEOX's Tor.",
+    "functions": [
+      { "name": "appInfo", "type": "function", "async": true, "parameters": [] },
+      { "name": "setDefaultSearch", "type": "function", "async": true,
+        "parameters": [{ "name": "engineName", "type": "string" }] },
+      { "name": "torStart", "type": "function", "async": true, "parameters": [] },
+      { "name": "torStop", "type": "function", "async": true, "parameters": [] },
+      { "name": "torStatus", "type": "function", "async": true, "parameters": [] }
+    ]
+  }
+]

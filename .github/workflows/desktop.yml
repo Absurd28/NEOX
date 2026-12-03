@@ -57,6 +57,9 @@ jobs:
           path: ${{ env.NEOX_WORK }}/downloads
           key: gecko-src-${{ hashFiles('desktop/VERSIONS') }}
 
+      - name: Tools for NEOX's branding pictures
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends librsvg2-bin imagemagick
+
       - uses: mozilla-actions/sccache-action@v0.0.11
 
       - name: Build
