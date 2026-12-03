@@ -1,0 +1,7 @@
+{
+  "name": "org.neox.vpn",
+  "description": "NEOX VPN: relays NEOX's VPN panel to the neox-vpnd service on this computer",
+  "path": "/usr/lib/neox-vpn/neox-vpn-host",
+  "type": "stdio",
+  "allowed_extensions": ["neox@neox.browser"]
+}

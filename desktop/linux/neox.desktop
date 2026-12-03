@@ -1,0 +1,23 @@
+[Desktop Entry]
+Version=1.0
+Name=NEOX
+GenericName=Web Browser
+Comment=Private web browser: Shields, Tor private windows and NEOX VPN
+Exec=/usr/bin/neox %u
+Icon=neox
+Terminal=false
+Type=Application
+StartupNotify=true
+StartupWMClass=neox
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;application/pdf;
+Keywords=browser;web;internet;neox;private;tor;vpn;
+Actions=new-window;new-private-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=/usr/bin/neox --new-window
+
+[Desktop Action new-private-window]
+Name=New Private Window
+Exec=/usr/bin/neox --private-window

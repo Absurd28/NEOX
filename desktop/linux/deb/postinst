@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/bin/neox 40
+    update-alternatives --install /usr/bin/gnome-www-browser gnome-www-browser /usr/bin/neox 40
+    # NEOX VPN's service: idle until you connect from NEOX's VPN panel
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        systemctl enable --now neox-vpnd.service >/dev/null 2>&1 || true
+    else
+        systemctl enable neox-vpnd.service >/dev/null 2>&1 || true
+    fi
+    command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+    command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q /usr/share/icons/hicolor || true
+fi
+exit 0

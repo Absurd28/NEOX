@@ -1,0 +1,23 @@
+NEOX VPN (Linux .deb only)
+==========================
+
+NEOX VPN is a free VPN you turn on from NEOX's toolbar panel (the VPN tab):
+
+  - Riseup: free, anonymous OpenVPN run by riseup.net
+  - Tor: the Tor network, with a choice of exit country
+  - WireGuard: your own .conf files from any provider
+
+Each can carry only NEOX (its pages go through a separate network namespace; if the VPN drops,
+NEOX holds pages back until you turn the VPN off) or the whole computer (NetworkManager for
+Riseup and WireGuard, nftables for Tor). Hopping moves to the next place on your list every few
+minutes.
+
+The service is neox-vpnd (systemd, root). It runs nothing until you connect. Connecting,
+disconnecting and importing WireGuard configs need polkit's org.neox.vpn, which is allowed for
+the person at the active desktop, like NetworkManager's own VPN switch.
+
+  systemctl status neox-vpnd        is it running
+  journalctl -u neox-vpnd           what it did
+
+Removing the package disconnects first. Purging it also deletes /var/lib/neox-vpn (your
+imported WireGuard configs).
