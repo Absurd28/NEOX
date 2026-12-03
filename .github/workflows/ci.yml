@@ -1,0 +1,25 @@
+# Fast checks on every push and pull request: line endings, shellcheck, parsing, no traces of
+# Chromium or DuckDuckGo, and the add-on's logic. The Gecko builds are in desktop.yml.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lint:
+    name: Lint and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Lint and unit tests
+        run: bash tests/lint.sh
