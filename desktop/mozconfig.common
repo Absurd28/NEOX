@@ -13,7 +13,8 @@ ac_add_options --disable-updater
 ac_add_options --disable-crashreporter
 # toolchains (clang, rust, sysroot, cbindgen, nasm, node) fetched by Gecko's own build system
 ac_add_options --enable-bootstrap
-if [ -n "$NEOX_SCCACHE" ]; then ac_add_options --with-ccache=sccache; fi
+# sccache from the CI action (it keeps its cache in GitHub's), not the one mach bootstrap fetches
+if [ -n "$NEOX_SCCACHE" ]; then ac_add_options --with-ccache="${SCCACHE_PATH:-sccache}"; fi
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-neox
 # the vendor name (profile folder, application.ini) is set by patches/0001-app-vendor.patch
 export MOZ_APP_REMOTINGNAME=neox

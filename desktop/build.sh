@@ -54,6 +54,10 @@ done
 cat "$HERE/mozconfig.common" "$HERE/mozconfig.$TARGET" > "$SRC/mozconfig"
 export MOZCONFIG="$SRC/mozconfig"
 export MOZBUILD_STATE_PATH="${MOZBUILD_STATE_PATH:-$WORK/mozbuild}"
+# the source stamp (about:buildconfig) names NEOX's own commit: it fixes the Gecko version, the
+# patches and everything else this build is made from
+MOZ_SOURCE_CHANGESET=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo "v$NEOX_VERSION")
+export MOZ_SOURCE_CHANGESET
 if [ "${NEOX_PREPARE_ONLY:-0}" = 1 ]; then echo "prepared $SRC (NEOX_PREPARE_ONLY)"; exit 0; fi
 
 cd "$SRC"
