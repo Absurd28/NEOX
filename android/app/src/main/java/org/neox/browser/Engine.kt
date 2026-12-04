@@ -43,6 +43,9 @@ class Engine(
     /** Private tabs go through Tor while this is on. */
     val torTabs: StateFlow<Boolean> = _torTabs
 
+    /** NEOX's Tor: "off", "starting", "on" or "error". */
+    val torState: StateFlow<TorController.State> get() = tor.state
+
     private val _addonConnected = MutableStateFlow(false)
     val addonConnected: StateFlow<Boolean> = _addonConnected
 
@@ -76,10 +79,15 @@ class Engine(
 
         val extensions = runtime.webExtensionController
         extensions.ensureBuiltIn(NEOX_ADDON, NEOX_ID).accept(
-            { ext -> if (ext != null) onNeoxAddon(ext) },
+            { ext -> Log.i(TAG, "NEOX add-on: ${ext?.metaData?.version}"); if (ext != null) onNeoxAddon(ext) },
             { e -> Log.e(TAG, "NEOX's add-on did not install", e) })
         extensions.ensureBuiltIn(SHIELDS_ADDON, SHIELDS_ID).accept(
-            { ext -> _shields.value = ext?.metaData?.enabled == true; push() },
+            { ext ->
+                Log.i(TAG, "Shields: ${ext?.id} ${ext?.metaData?.version} enabled=${ext?.metaData?.enabled} " +
+                    "disabledFlags=${ext?.metaData?.disabledFlags} private=${ext?.metaData?.allowedInPrivateBrowsing}")
+                _shields.value = ext?.metaData?.enabled == true
+                push()
+            },
             { e -> Log.e(TAG, "Shields did not install", e); _shields.value = false; push() })
 
         scope.launch { combine(tor.state, vpn.state, torTabs) { _, _, _ -> }.collect { push() } }
@@ -89,6 +97,7 @@ class Engine(
         _home.value = ext.metaData.baseUrl + "home/home.html"
         ext.setMessageDelegate(object : WebExtension.MessageDelegate {
             override fun onConnect(p: WebExtension.Port) {
+                Log.i(TAG, "NEOX add-on connected")
                 port = p
                 _addonConnected.value = true
                 p.setDelegate(object : WebExtension.PortDelegate {
@@ -169,6 +178,7 @@ class Engine(
     }
 
     private fun push() {
+        if (BuildConfig.DEBUG) Log.d(TAG, "state -> add-on (port ${if (port != null) "open" else "closed"}): ${stateJson()}")
         try { port?.postMessage(stateJson()) } catch (e: Exception) { Log.w(TAG, "add-on port", e) }
     }
 

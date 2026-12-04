@@ -1,10 +1,14 @@
 package org.neox.browser
 
+import android.util.Base64
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
 
 /** One tab: a GeckoSession and what NEOX shows about it. Private tabs keep nothing after closing. */
@@ -15,6 +19,8 @@ class Tab(val id: Long, val session: GeckoSession, val private: Boolean) {
     val canGoBack = MutableStateFlow(false)
     val canGoForward = MutableStateFlow(false)
     val secure = MutableStateFlow(false)
+    /** The last load was held back because Tor wasn't ready; it reloads when Tor is. */
+    var waitingForTor: String? = null
 }
 
 /** A question a page asks (alert, confirm, prompt, choice); the UI answers it with [respond]. */
@@ -31,6 +37,21 @@ sealed class PagePrompt {
 /** NEOX's tabs. Everything runs on the main thread, as GeckoView's delegates do. */
 class Tabs(private val engine: Engine, private val downloads: Downloads) {
     private var nextId = 1L
+    private val scope = MainScope()
+
+    init {
+        // private tabs opened while Tor was still connecting load once it is ready
+        scope.launch {
+            engine.torState.collect { t ->
+                if (t.state != "on") return@collect
+                for (tab in _tabs.value.filter { it.private && it.waitingForTor != null }) {
+                    val url = tab.waitingForTor!!
+                    tab.waitingForTor = null
+                    load(tab, url)
+                }
+            }
+        }
+    }
     private val _tabs = MutableStateFlow<List<Tab>>(emptyList())
     val tabs: StateFlow<List<Tab>> = _tabs
     private val _current = MutableStateFlow<Tab?>(null)
@@ -93,6 +114,23 @@ class Tabs(private val engine: Engine, private val downloads: Downloads) {
                 _tabs.value = _tabs.value + t
                 _current.value = t
                 return GeckoResult.fromValue(t.session)
+            }
+
+            // a page that couldn't load: NEOX's own short explanation instead of a blank tab
+            override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String> {
+                val torNotReady = tab.private && engine.torTabs.value && engine.torState.value.state != "on"
+                if (torNotReady && uri != null) tab.waitingForTor = uri
+                val why = when {
+                    torNotReady -> "Tor is still connecting. This page opens by itself when Tor is ready."
+                    error.category == WebRequestError.ERROR_CATEGORY_SECURITY ->
+                        "The site's security certificate isn't valid, so NEOX didn't open it."
+                    error.code == WebRequestError.ERROR_UNKNOWN_HOST -> "NEOX couldn't find this site. Check the address."
+                    error.code == WebRequestError.ERROR_OFFLINE -> "This phone is offline."
+                    error.category == WebRequestError.ERROR_CATEGORY_PROXY ->
+                        "NEOX held this page back: the VPN or Tor isn't connected."
+                    else -> "NEOX couldn't open this page (error ${error.code})."
+                }
+                return GeckoResult.fromValue(errorPage(uri ?: "", why))
             }
 
             override fun onLoadRequest(session: GeckoSession,
@@ -176,6 +214,16 @@ class Tabs(private val engine: Engine, private val downloads: Downloads) {
                 return r
             }
         }
+    }
+
+    private fun errorPage(uri: String, why: String): String {
+        fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        val html = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+            <title>Couldn't open this page</title>
+            <body style="background:#0B0F1A;color:#E8ECF8;font:16px sans-serif;padding:32px">
+            <h2>Couldn't open this page</h2><p>${esc(why)}</p>
+            <p style="color:#9AA3BF;word-break:break-all">${esc(uri)}</p></body>""".trimIndent()
+        return "data:text/html;base64," + Base64.encodeToString(html.toByteArray(), Base64.NO_WRAP)
     }
 
     companion object {

@@ -86,7 +86,10 @@ class NeoxTest {
             val state = onMain { app.engine.stateJson() }
             assertEquals(true, state.getJSONObject("tor").getBoolean("mode"))
             assertEquals(app.tor.state.value.port, state.getJSONObject("tor").getInt("port"))
-            waitFor("check.torproject.org to load", 120) { tab.progress.value == 100 && tab.title.value.isNotBlank() }
+            // the tab was opened before Tor was ready: NEOX holds it back, then loads it once Tor is on
+            waitFor("check.torproject.org to load through Tor", 180) {
+                tab.title.value.contains("Congratulations") || tab.title.value.contains("Sorry")
+            }
             assertTrue("title was: ${tab.title.value}", tab.title.value.contains("Congratulations"))
         } finally {
             onMain { app.tabs.close(tab) }

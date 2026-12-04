@@ -82,7 +82,10 @@ jobs:
           disk-size: 4096M
           working-directory: android
           script: |
-            ./gradlew --console=plain connectedDebugAndroidTest
+            adb logcat -c
+            ./gradlew --console=plain connectedDebugAndroidTest || touch tests-failed
+            mkdir -p app/build/reports/androidTests/connected && adb logcat -d > app/build/reports/androidTests/connected/logcat.txt
+            test ! -f tests-failed
             adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
             adb shell pm list packages | grep -q '^package:org.neox.browser$'
             adb shell monkey -p org.neox.browser -c android.intent.category.LAUNCHER 1
