@@ -83,8 +83,9 @@ android {
     }
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
-        // GeckoView's native libraries are loaded from the APK as they are
-        jniLibs.useLegacyPackaging = false
+        // compressed native libraries (Android unpacks them at install): Gecko's libxul.so is about
+        // 155 MB uncompressed, so this keeps each download near 100 MB instead of over 200 MB
+        jniLibs.useLegacyPackaging = true
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
@@ -96,8 +97,12 @@ android {
     }
 }
 
+// Kotlin compiles for Java 17 like the Java code (compileOptions above), with whatever JDK 17 or
+// newer runs Gradle
 kotlin {
-    jvmToolchain(17)
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
 
 // ABI-specific version codes, so a phone gets the APK for its own processor:

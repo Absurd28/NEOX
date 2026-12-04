@@ -33,8 +33,7 @@ class VpnParseTest {
     }
 
     @Test fun notAConfigIsRefused() {
-        for (bad in listOf("hello", "[Peer]
-PublicKey = x")) {
+        for (bad in listOf("hello", "[Peer]\nPublicKey = x")) {
             try { VpnController.parse(bad, true, "org.neox.browser"); fail(bad) } catch (_: Exception) {}
         }
     }

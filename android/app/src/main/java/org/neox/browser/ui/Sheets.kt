@@ -81,6 +81,7 @@ fun TabsSheet(app: NeoxApp, onDone: () -> Unit) {
     val tabs = app.tabs
     val all by tabs.tabs.collectAsState()
     val current by tabs.current.collectAsState()
+    val home by app.engine.home.collectAsState()
     NeoxSheet("Tabs", onDone) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { tabs.open(null); onDone() }, modifier = Modifier.testTag("new-tab")) {
@@ -104,7 +105,7 @@ fun TabsSheet(app: NeoxApp, onDone: () -> Unit) {
                         if (t.private) Icon(Icons.Rounded.VisibilityOff, "Private", tint = Neox.Private,
                             modifier = Modifier.padding(end = 8.dp))
                         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-                            Text(title.ifBlank { if (url == app.engine.home.value) "NEOX Home" else url },
+                            Text(title.ifBlank { if (url == home) "NEOX Home" else url },
                                 color = Neox.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(url, color = Neox.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
