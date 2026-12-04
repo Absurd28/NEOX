@@ -81,6 +81,11 @@ android {
         compose = true
         buildConfig = true
     }
+    // Android skips asset folders starting with "_" by default, which would drop the add-ons'
+    // _locales folders (GeckoView then refuses uBlock Origin); keep everything but VCS junk
+    androidResources {
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~"
+    }
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
         // compressed native libraries (Android unpacks them at install): Gecko's libxul.so is about
