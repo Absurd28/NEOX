@@ -32,7 +32,8 @@ jobs:
         with:
           cache-provider: basic
       - name: Unit tests, lint and APKs (release APKs are unsigned here)
-        run: ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug assembleRelease
+        # --refresh-dependencies: a cached "not found" from a repository outage must not stick
+        run: ./gradlew --console=plain --refresh-dependencies testDebugUnitTest lintDebug assembleDebug assembleRelease
       - name: APK sizes
         run: ls -l app/build/outputs/apk/*/*.apk
       - uses: actions/upload-artifact@v7
