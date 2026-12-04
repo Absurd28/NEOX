@@ -42,8 +42,8 @@ class Tabs(private val engine: Engine, private val downloads: Downloads) {
     init {
         // private tabs opened while Tor was still connecting load once it is ready
         scope.launch {
-            engine.torState.collect { t ->
-                if (t.state != "on") return@collect
+            engine.torRouted.collect { routed ->
+                if (!routed) return@collect
                 for (tab in _tabs.value.filter { it.private && it.waitingForTor != null }) {
                     val url = tab.waitingForTor!!
                     tab.waitingForTor = null
@@ -118,7 +118,7 @@ class Tabs(private val engine: Engine, private val downloads: Downloads) {
 
             // a page that couldn't load: NEOX's own short explanation instead of a blank tab
             override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String> {
-                val torNotReady = tab.private && engine.torTabs.value && engine.torState.value.state != "on"
+                val torNotReady = tab.private && engine.torTabs.value && !engine.torRouted.value
                 if (torNotReady && uri != null) tab.waitingForTor = uri
                 val why = when {
                     torNotReady -> "Tor is still connecting. This page opens by itself when Tor is ready."

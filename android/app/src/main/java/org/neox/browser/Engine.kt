@@ -43,6 +43,10 @@ class Engine(
     /** Private tabs go through Tor while this is on. */
     val torTabs: StateFlow<Boolean> = _torTabs
 
+    private val _torRouted = MutableStateFlow(false)
+    /** The add-on has confirmed that private tabs now go through Tor (its routing is in force). */
+    val torRouted: StateFlow<Boolean> = _torRouted
+
     /** NEOX's Tor: "off", "starting", "on" or "error". */
     val torState: StateFlow<TorController.State> get() = tor.state
 
@@ -120,6 +124,10 @@ class Engine(
         val m = message as? JSONObject ?: return
         when (m.optString("type")) {
             "hello" -> push()
+            "applied" -> {
+                val t = m.optJSONObject("tor")
+                _torRouted.value = t != null && t.optBoolean("mode") && t.optString("state") == "on" && t.optInt("port") > 0
+            }
             "setSearch" -> setSearch(m.optString("id"))
             "tor" -> when (m.optString("action")) {
                 "start" -> torTabsOn()

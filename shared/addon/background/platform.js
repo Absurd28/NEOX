@@ -51,6 +51,13 @@ const NeoxPlatform = (() => {
       androidPort().postMessage({ type: "tor", action: "stop" });
       return { state: "off" };
     },
+    // Android: tell the app which routing state is now in force, so it reloads tabs only after
+    // requests really go through Tor (desktop: nothing to do)
+    applied(state) {
+      if (desktop) return;
+      androidPort().postMessage({ type: "applied", tor: { mode: state.tor.mode, state: state.tor.state, port: state.tor.port } });
+    },
+
     async torStatus() {
       if (desktop) return browser.neox.torStatus();
       androidPort().postMessage({ type: "tor", action: "status" });

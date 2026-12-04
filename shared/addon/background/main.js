@@ -125,6 +125,7 @@ function onAppState(m) {
     state.vpn.status = m.vpn;
   }
   if (m.search && searchList && searchList.engines.some((e) => e.id === m.search)) state.search = m.search;
+  NeoxPlatform.applied(state);
   broadcast();
 }
 
