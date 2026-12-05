@@ -18,3 +18,6 @@ TOR_BUNDLE_MACOS_X86_64_SHA256=57b86966733bc1abf7f2aedaad95a94f4dd79517bdadf9028
 # geckodriver, for the smoke tests (tests/smoke/smoke.py), from mozilla/geckodriver's GitHub release
 GECKODRIVER_VERSION=0.37.1
 GECKODRIVER_LINUX64_SHA256=e815130ea95983e162ae91843b48d3a3ce991735635fce83a647afde21e09f7e
+GECKODRIVER_WIN64_SHA256=dfed9315abe8d2fbc1b6161a2ee8002452e79cf05ee92fdc653a4e26bc35edd8
+# one universal file (arm64 and x86_64) for macOS
+GECKODRIVER_MACOS_SHA256=d02b3f7003f999caf90974a2ef5da0286c05d01cee19112c86846d759fdba4f5

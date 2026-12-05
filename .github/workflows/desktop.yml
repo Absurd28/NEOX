@@ -1,6 +1,7 @@
 name: Desktop
 
-# Builds NEOX (Gecko ESR + NEOX's branding, patches and add-on) for each desktop target.
+# Builds NEOX (Gecko ESR + NEOX's branding, patches and add-on) for each desktop target. Windows
+# and macOS are cross-compiled on Linux runners, the way Mozilla's own CI builds them.
 # A full Gecko build takes hours, so it runs only when asked, or when desktop/ or shared/ change.
 # The packages are installed and tested by desktop-test.yml, which starts when this run finishes.
 on:
@@ -18,7 +19,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  linux:
+  build:
+    name: build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-x86_64, windows-x86_64, macos-arm64, macos-x86_64]
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     env:
@@ -74,13 +80,14 @@ jobs:
           path: ${{ env.NEOX_WORK }}/downloads
           key: gecko-src-${{ hashFiles('desktop/VERSIONS') }}
 
-      - name: Tools for NEOX's branding pictures
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends librsvg2-bin imagemagick
+      # rsvg-convert and ImageMagick for NEOX's branding pictures; 7zz for the Windows installer
+      - name: Tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends librsvg2-bin imagemagick 7zip
 
       - uses: mozilla-actions/sccache-action@v0.0.11
 
       - name: Build
-        run: bash desktop/build.sh linux-x86_64
+        run: bash desktop/build.sh ${{ matrix.target }}
 
       - name: sccache stats
         if: always()
@@ -88,14 +95,16 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: linux-x86_64
+          name: ${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
 
   # the .deb (with NEOX VPN) is made from the Linux build, on Debian 13: dpkg-shlibdeps reads the
   # runtime libraries' package names there, and they are the same on Ubuntu 24.04
   linux-deb:
-    needs: linux
+    needs: build
+    # the .deb needs only the Linux build, not the others
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     container: debian:trixie
     timeout-minutes: 20

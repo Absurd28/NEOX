@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build NEOX for one desktop target from the pinned Gecko source.
-#   desktop/build.sh <target>      target: linux-x86_64
+#   desktop/build.sh <target>      target: linux-x86_64, windows-x86_64, macos-arm64, macos-x86_64
+# Windows and macOS are cross-compiled from Linux.
 # Work files go to $NEOX_WORK (default ./build), packages to ./dist.
 set -euo pipefail
 
@@ -98,20 +99,35 @@ start=$(date +%s)
 # NEOX_JOBS limits parallel jobs on machines with little memory per core
 ./mach build ${NEOX_JOBS:+-j"$NEOX_JOBS"}
 echo "   build took $(( ($(date +%s) - start) / 60 )) minutes"
+# NEOX's Tor goes next to the app's binary (dist/bin/tor; patches/0004 puts it in the package)
+rm -rf obj-neox/dist/bin/tor
+cp -rp "$TORDIR/tor" obj-neox/dist/bin/tor
 ./mach package
 
 echo "== package"
 case "$TARGET" in
     linux-*)
         pkg=$(find obj-neox/dist -maxdepth 1 -name "neox-*.tar.*" | sort | head -1)
-        # add NEOX's Tor (neox/tor/) and pack it again as .tar.xz
         repack="$WORK/repack"
         rm -rf "$repack" && mkdir -p "$repack"
         tar -xf "$pkg" -C "$repack"
-        cp -rp "$TORDIR/tor" "$repack/neox/tor"
+        test -x "$repack/neox/tor/tor"
         out="$DIST/NEOX-$NEOX_VERSION-$TARGET.tar.xz"
         tar -C "$repack" --owner=0 --group=0 --numeric-owner -cJf "$out" neox
         rm -rf "$repack"
+        ;;
+    windows-*)
+        # the NSIS installer (setup.exe), made from the package; needs 7zz (7-Zip) on PATH
+        ./mach build installer
+        pkg=$(find obj-neox/dist/install/sea -maxdepth 1 -name "*.installer.exe" | sort | head -1)
+        [ -n "$pkg" ] || { echo "no installer in obj-neox/dist/install/sea" >&2; exit 1; }
+        unzip -l "$(find obj-neox/dist -maxdepth 1 -name 'neox-*.zip' | head -1)" | grep -q "neox/tor/tor.exe"
+        cp "$pkg" "$DIST/NEOX-$NEOX_VERSION-windows-x64-setup.exe"
+        ;;
+    macos-*)
+        pkg=$(find obj-neox/dist -maxdepth 1 -name "neox-*.dmg" | sort | head -1)
+        [ -n "$pkg" ] || { echo "no .dmg in obj-neox/dist" >&2; exit 1; }
+        cp "$pkg" "$DIST/NEOX-$NEOX_VERSION-$TARGET.dmg"
         ;;
 esac
 ls -l "$DIST"

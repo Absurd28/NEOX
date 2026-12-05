@@ -12,9 +12,13 @@ got=0
 while read -r aid name; do
   if [[ $name =~ $pattern || $name == SHA256SUMS ]]; then
     gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$aid" > "$dir/$name"
-    echo "downloaded $name ($(stat -c %s "$dir/$name") bytes)"
+    echo "downloaded $name ($(wc -c < "$dir/$name" | tr -d ' ') bytes)"
     [[ $name == SHA256SUMS ]] || got=$((got + 1))
   fi
 done <<< "$assets"
 if [ "$got" -eq 0 ]; then echo "no file in builds matches $pattern"; exit 1; fi
-cd "$dir" && sha256sum -c --ignore-missing SHA256SUMS
+# check the files downloaded here against SHA256SUMS (sha256sum on Linux and Windows, shasum on macOS)
+cd "$dir"
+sums=$(grep -E "[ *]($(ls | grep -v '^SHA256SUMS$' | sed 's/[.]/[.]/g' | paste -sd'|' -))\$" SHA256SUMS)
+if [ -z "$sums" ]; then echo "SHA256SUMS lists none of the downloaded files"; exit 1; fi
+if command -v sha256sum >/dev/null; then sha256sum -c <<< "$sums"; else shasum -a 256 -c <<< "$sums"; fi

@@ -21,7 +21,9 @@ permissions:
 
 jobs:
   linux:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # runs when a Desktop run ends (not cancelled): one target failing to build doesn't stop the
+    # others' tests, and a missing package fails this job by name
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion != 'cancelled'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -38,6 +40,7 @@ jobs:
         with:
           run-id: ${{ env.RUN_ID }}
           github-token: ${{ github.token }}
+          pattern: linux-*
           path: dist
           merge-multiple: true
 
@@ -84,4 +87,136 @@ jobs:
           done
           sudo apt-get purge -y neox-browser
           if [ -e /var/lib/neox-vpn ]; then echo "left behind: /var/lib/neox-vpn"; exit 1; fi
+          echo "removed cleanly"
+
+  windows:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write   # a draft release is only visible to a token that can write
+      actions: read
+    env:
+      RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Package from a Desktop run
+        if: env.RUN_ID != ''
+        uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          name: windows-x86_64
+          path: dist
+
+      - name: Package from the "builds" draft release
+        if: env.RUN_ID == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/from-builds.sh dist 'windows-x64-setup\.exe$'
+
+      - name: geckodriver
+        run: |
+          . desktop/VERSIONS
+          curl -fsSL -o gd.zip "https://github.com/mozilla/geckodriver/releases/download/v$GECKODRIVER_VERSION/geckodriver-v$GECKODRIVER_VERSION-win64.zip"
+          echo "$GECKODRIVER_WIN64_SHA256  gd.zip" | sha256sum -c
+          unzip -o gd.zip geckodriver.exe
+          ls -la dist
+
+      - name: "setup.exe: silent install"
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\NEOX-*-windows-x64-setup.exe).FullName
+          $p = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup.exe exit code $($p.ExitCode)" }
+          $exe = Get-ChildItem $env:ProgramFiles -Filter neox.exe -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "neox.exe not found under $env:ProgramFiles" }
+          "NEOX_DIR=$($exe.DirectoryName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Output "installed in $($exe.DirectoryName)"
+
+      - name: "Installed NEOX: check the files, smoke test with its own Tor"
+        run: |
+          dir=$(cygpath -u "$NEOX_DIR")
+          test -f "$dir/tor/tor.exe"
+          python tests/no_traces.py --built "$dir"
+          python tests/smoke/smoke.py --app "$NEOX_DIR\neox.exe" --geckodriver "$PWD/geckodriver.exe" --headless --expect-tor
+
+      - name: "Uninstall, nothing left behind"
+        shell: pwsh
+        run: |
+          Start-Process -FilePath "$env:NEOX_DIR\uninstall\helper.exe" -ArgumentList '/S' -Wait
+          # the uninstaller copies itself to a temporary file and finishes there
+          for ($i = 0; $i -lt 60 -and (Test-Path "$env:NEOX_DIR\neox.exe"); $i++) { Start-Sleep 2 }
+          if (Test-Path "$env:NEOX_DIR\neox.exe") { throw "neox.exe is still installed" }
+          $left = Get-ChildItem $env:NEOX_DIR -Recurse -File -ErrorAction SilentlyContinue
+          if ($left) { $left | ForEach-Object { Write-Output "left behind: $($_.FullName)" }; throw "files left behind" }
+          Write-Output "removed cleanly"
+
+  macos:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion != 'cancelled'
+    name: macos ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: macos-arm64, os: macos-15 }
+          - { target: macos-x86_64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: write   # a draft release is only visible to a token that can write
+      actions: read
+    env:
+      RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Package from a Desktop run
+        if: env.RUN_ID != ''
+        uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          name: ${{ matrix.target }}
+          path: dist
+
+      - name: Package from the "builds" draft release
+        if: env.RUN_ID == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/from-builds.sh dist '${{ matrix.target }}\.dmg$'
+
+      - name: geckodriver
+        run: |
+          . desktop/VERSIONS
+          curl -fsSL -o gd.tgz "https://github.com/mozilla/geckodriver/releases/download/v$GECKODRIVER_VERSION/geckodriver-v$GECKODRIVER_VERSION-macos.tar.gz"
+          echo "$GECKODRIVER_MACOS_SHA256  gd.tgz" | shasum -a 256 -c
+          tar -xzf gd.tgz geckodriver
+          ls -la dist
+
+      - name: ".dmg: copy NEOX to Applications"
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint /Volumes/neox-dmg dist/NEOX-*-${{ matrix.target }}.dmg
+          app=$(ls -d /Volumes/neox-dmg/*.app | head -1)
+          test -n "$app"
+          cp -R "$app" /Applications/
+          hdiutil detach /Volumes/neox-dmg
+          echo "NEOX_APP=/Applications/$(basename "$app")" >> "$GITHUB_ENV"
+          echo "installed /Applications/$(basename "$app")"
+
+      - name: "Installed NEOX: check the files, smoke test with its own Tor"
+        run: |
+          file "$NEOX_APP/Contents/MacOS/neox"
+          test -x "$NEOX_APP/Contents/MacOS/tor/tor"
+          python3 tests/no_traces.py --built "$NEOX_APP/Contents/Resources"
+          python3 tests/smoke/smoke.py --app "$NEOX_APP/Contents/MacOS/neox" --geckodriver "$PWD/geckodriver" --headless --expect-tor
+
+      - name: "Remove, nothing left behind"
+        run: |
+          rm -rf "$NEOX_APP"
+          if [ -e "$NEOX_APP" ]; then echo "still there: $NEOX_APP"; exit 1; fi
           echo "removed cleanly"
