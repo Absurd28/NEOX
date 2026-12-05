@@ -3,6 +3,8 @@
 #   desktop/build.sh <target>      target: linux-x86_64, windows-x86_64, macos-arm64, macos-x86_64
 # Windows and macOS are cross-compiled from Linux.
 # Work files go to $NEOX_WORK (default ./build), packages to ./dist.
+# NEOX_RUST_LTO=thin: thin LTO for Rust (patches/0005), for machines with too little memory for
+# Gecko's fat LTO (it needs more than 25 GB of RAM and swap). Release packages use fat LTO.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -80,6 +82,7 @@ for p in "$HERE"/patches/*.patch; do
 done
 cat "$HERE/mozconfig.common" "$HERE/mozconfig.$TARGET" > "$SRC/mozconfig"
 export MOZCONFIG="$SRC/mozconfig"
+[ -z "${NEOX_RUST_LTO:-}" ] || export NEOX_RUST_LTO
 export MOZBUILD_STATE_PATH="${MOZBUILD_STATE_PATH:-$WORK/mozbuild}"
 # the source stamp (about:buildconfig) names NEOX's own commit: it fixes the Gecko version, the
 # patches and everything else this build is made from

@@ -1,0 +1,35 @@
+--- a/config/makefiles/rust.mk
++++ b/config/makefiles/rust.mk
+@@ -118,7 +118,8 @@
+ # Never enable when coverage is enabled to work around https://github.com/rust-lang/rust/issues/90045.
+ ifndef MOZ_CODE_COVERAGE
+ ifeq (,$(findstring gkrust_gtest,$(RUST_LIBRARY_FILE)))
+-cargo_rustc_flags += -Clto$(if $(filter full,$(MOZ_LTO_RUST_CROSS)),=fat)
++# NEOX: NEOX_RUST_LTO=thin (machines with little memory) uses thin LTO instead of fat
++cargo_rustc_flags += -Clto$(if $(filter thin,$(NEOX_RUST_LTO)),=thin,$(if $(filter full,$(MOZ_LTO_RUST_CROSS)),=fat))
+ endif
+ # We need -Cembed-bitcode=yes for all crates when using -Clto.
+ RUSTFLAGS += -Cembed-bitcode=yes
+@@ -368,7 +369,12 @@
+ # crate. This results in better optimization and less code duplication at the
+ # cost of longer compile times.
+ ifndef DEVELOPER_OPTIONS
++ifneq (thin,$(NEOX_RUST_LTO))
+ $(TARGET_RECIPES) $(HOST_RECIPES): RUSTFLAGS += -C codegen-units=1
++else
++# NEOX: thin LTO splits the work so it fits in less memory
++$(TARGET_RECIPES) $(HOST_RECIPES): RUSTFLAGS += -C codegen-units=16
++endif
+ endif
+ 
+ # We use the + prefix to pass down the jobserver fds to cargo, but we
+@@ -562,7 +568,8 @@
+ ifeq ($(OS_ARCH), Linux)
+ ifeq (,$(rustflags_sancov)$(MOZ_ASAN)$(MOZ_TSAN)$(MOZ_UBSAN))
+ ifndef MOZ_LTO_RUST_CROSS
+-ifneq (,$(filter -Clto,$(cargo_rustc_flags)))
++# NEOX: the check also runs on thin LTO builds
++ifneq (,$(filter -Clto -Clto=thin,$(cargo_rustc_flags)))
+ 	$(call py_action,check_binary $(@F),--networking $(RUST_LIBRARY_FILE))
+ endif
+ endif
