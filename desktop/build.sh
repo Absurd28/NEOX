@@ -89,11 +89,14 @@ if [ "${NEOX_PREPARE_ONLY:-0}" = 1 ]; then echo "prepared $SRC (NEOX_PREPARE_ONL
 cd "$SRC"
 if [ "${NEOX_BOOTSTRAP:-1}" = 1 ]; then
     echo "== mach bootstrap"
-    ./mach --no-interactive bootstrap --application-choice browser
+    # NEOX_BOOTSTRAP_FLAGS=--no-system-changes on a machine that already has the system packages
+    # shellcheck disable=SC2086
+    ./mach --no-interactive bootstrap --application-choice browser ${NEOX_BOOTSTRAP_FLAGS:-}
 fi
-echo "== build ($(nproc) cores)"
+echo "== build ($(nproc) cores${NEOX_JOBS:+, $NEOX_JOBS jobs})"
 start=$(date +%s)
-./mach build
+# NEOX_JOBS limits parallel jobs on machines with little memory per core
+./mach build ${NEOX_JOBS:+-j"$NEOX_JOBS"}
 echo "   build took $(( ($(date +%s) - start) / 60 )) minutes"
 ./mach package
 

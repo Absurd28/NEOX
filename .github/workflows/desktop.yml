@@ -24,6 +24,8 @@ jobs:
     env:
       NEOX_SCCACHE: "1"
       SCCACHE_GHA_ENABLED: "true"
+      # 3 jobs instead of 4: two earlier runs lost the runner mid-compile (out of memory)
+      NEOX_JOBS: "3"
     steps:
       - uses: actions/checkout@v7
 
@@ -52,6 +54,19 @@ jobs:
           else
             echo "NEOX_WORK=$HOME/neox-work" >> "$GITHUB_ENV"
           fi
+
+      # Gecko's Rust code is optimised in one piece (LTO), which needs more than the runner's 16 GB
+      # of RAM; 16 GB of swap keeps that step from being killed. It goes on the disk the build
+      # doesn't use when that one has room.
+      - name: 16 GB swap
+        run: |
+          sudo swapoff -a || true
+          if [ "$NEOX_WORK" = /mnt/neox ]; then other=/; else other=/mnt; fi
+          avail=$(df -BG --output=avail "$other" 2>/dev/null | tail -1 | tr -dc 0-9 || echo 0)
+          if [ "${avail:-0}" -ge 20 ]; then swapdir=$other; else swapdir=$(dirname "$NEOX_WORK"); fi
+          f="${swapdir%/}/neox-swap"
+          sudo fallocate -l 16G "$f" && sudo chmod 600 "$f" && sudo mkswap "$f" && sudo swapon "$f"
+          swapon --show && free -h && df -h / /mnt || true
 
       - name: Gecko source cache
         uses: actions/cache@v6

@@ -2,7 +2,8 @@ name: Desktop tests
 
 # Installs and tests the packages a Desktop run built, on a runner of each package's own OS. Starts
 # when a Desktop run finishes; "Run workflow" with a run id tests an earlier build again (so a
-# change to the tests needs no new Gecko build).
+# change to the tests needs no new Gecko build). "Run workflow" with no run id tests the packages
+# built on a PC and uploaded to the hidden draft release named "builds" (never published).
 on:
   workflow_run:
     workflows: [Desktop]
@@ -10,8 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: "Desktop run to test (the number in its URL)"
-        required: true
+        description: "Desktop run to test (the number in its URL); empty = the \"builds\" draft release"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -22,17 +24,28 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: write   # a draft release is only visible to a token that can write
+      actions: read
     env:
       RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v8
+      - name: Packages from a Desktop run
+        if: env.RUN_ID != ''
+        uses: actions/download-artifact@v8
         with:
           run-id: ${{ env.RUN_ID }}
           github-token: ${{ github.token }}
           path: dist
           merge-multiple: true
+
+      - name: Packages from the "builds" draft release
+        if: env.RUN_ID == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/from-builds.sh dist 'linux-x86_64.tar.xz$|_amd64\.deb$'
 
       - name: geckodriver
         run: |
