@@ -87,7 +87,20 @@ jobs:
       - uses: mozilla-actions/sccache-action@v0.0.11
 
       - name: Build
-        run: bash desktop/build.sh ${{ matrix.target }}
+        run: |
+          # Windows lost the runner twice near the end of its build (likely out of memory; no log
+          # survived), so it uses thin LTO for Rust and 2 jobs. Gecko's no-direct-network check for
+          # Rust code runs only on Linux builds, so Windows loses nothing there.
+          if [ "${{ matrix.target }}" = windows-x86_64 ]; then
+            export NEOX_RUST_LTO=thin NEOX_JOBS=2
+          fi
+          # memory every 5 minutes, so a build that runs short of it shows where
+          ( while sleep 300; do echo "[memory] $(free -m | awk '/Mem:/{printf "used %s of %s MB, ", $3, $2} /Swap:/{printf "swap %s of %s MB", $3, $2}')"; done ) &
+          mem=$!
+          rc=0
+          bash desktop/build.sh ${{ matrix.target }} || rc=$?
+          kill "$mem" 2>/dev/null || true
+          exit "$rc"
 
       - name: sccache stats
         if: always()
