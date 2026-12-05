@@ -1,4 +1,6 @@
 name: Desktop tests
+# names the build it tested; release.yml finds a build's passing test run by this name
+run-name: Desktop tests of build ${{ inputs.run_id || github.event.workflow_run.id || 'from the builds draft release' }}
 
 # Installs and tests the packages a Desktop run built, on a runner of each package's own OS. Starts
 # when a Desktop run finishes; "Run workflow" with a run id tests an earlier build again (so a

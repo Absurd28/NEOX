@@ -71,8 +71,16 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Build the test APKs
-        run: ./gradlew --console=plain assembleDebug assembleDebugAndroidTest
+      # the release APK too: it is the one people install, shrunk and obfuscated by R8, so it must
+      # start and load a page as well. CI has no NEOX key here, so it is signed with the debug key.
+      - name: Build the test APKs and the release APK
+        run: |
+          ./gradlew --console=plain assembleDebug assembleDebugAndroidTest assembleRelease
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$signer" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
+            --ks-key-alias androiddebugkey --key-pass pass:android \
+            --out release-x86_64-test.apk app/build/outputs/apk/release/app-x86_64-release-unsigned.apk
+          "$signer" verify release-x86_64-test.apk && ls -l release-x86_64-test.apk
       - name: Install, run the instrumented tests, uninstall
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -94,6 +102,14 @@ jobs:
             adb shell pidof org.neox.browser
             adb uninstall org.neox.browser
             ! adb shell pm list packages | grep -q '^package:org.neox.browser$'
+            adb logcat -c
+            adb install release-x86_64-test.apk
+            adb shell am start -W -a android.intent.action.VIEW -d https://example.com/ org.neox.browser
+            sleep 30
+            adb logcat -d > app/build/reports/androidTests/connected/release-logcat.txt
+            adb shell pidof org.neox.browser
+            ! grep -A3 'FATAL EXCEPTION' app/build/reports/androidTests/connected/release-logcat.txt | grep 'org.neox.browser'
+            adb uninstall org.neox.browser
       - if: always()
         uses: actions/upload-artifact@v7
         with:

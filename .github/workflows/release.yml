@@ -64,19 +64,26 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SHA: ${{ needs.version.outputs.sha }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+      # the newest successful Desktop build of this commit, or of an earlier one with the same
+      # desktop/ and shared/ files, whose packages a "Desktop tests" run then passed
       - name: Find the tested desktop build of this commit
         id: run
         run: |
-          build=$(gh run list --workflow desktop.yml --commit "$SHA" --status success --json databaseId --jq '.[0].databaseId // empty')
-          if [ -z "$build" ]; then
-            echo "::warning::no successful Desktop run for $SHA: no desktop packages in this release yet"; exit 0
+          found=$(bash .github/scripts/tested-run.sh desktop.yml "$SHA" desktop shared)
+          read -r build built_from <<< "$found" || true
+          if [ -z "${build:-}" ]; then
+            echo "::warning::no successful Desktop build of these sources: no desktop packages in this release yet"; exit 0
           fi
-          tested=$(gh run list --workflow desktop-test.yml --json databaseId,conclusion,displayTitle,headSha \
-            --jq "[.[] | select(.headSha == \"$SHA\" and .conclusion == \"success\")] | .[0].databaseId // empty")
+          tested=$(gh run list --workflow desktop-test.yml --status success --limit 100 --json databaseId,displayTitle \
+            --jq ".[] | select(.displayTitle == \"Desktop tests of build $build\") | .databaseId" | head -n1)
           if [ -z "$tested" ]; then
-            echo "::warning::Desktop run $build has no passing Desktop tests run: no desktop packages yet"; exit 0
+            echo "::warning::Desktop build $build has no passing Desktop tests run: no desktop packages yet"; exit 0
           fi
-          echo "Desktop build $build, tested by $tested"
+          echo "Desktop build $build (from $built_from), tested by $tested"
           echo "build=$build" >> "$GITHUB_OUTPUT"
       - if: steps.run.outputs.build != ''
         uses: actions/download-artifact@v8
@@ -107,11 +114,19 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SHA: ${{ needs.version.outputs.sha }}
     steps:
-      - name: The Android tests passed for this commit
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+      # the Android tests (unit, emulator, the release APK started) passed for this commit, or for
+      # an earlier one with the same android/ and shared/ files and Gecko version
+      - name: The Android tests passed for these sources
         id: ok
         run: |
-          run=$(gh run list --workflow android.yml --commit "$SHA" --status success --json databaseId --jq '.[0].databaseId // empty')
-          if [ -z "$run" ]; then echo "::warning::no passing Android run for $SHA: no APKs in this release yet"; exit 0; fi
+          found=$(bash .github/scripts/tested-run.sh android.yml "$SHA" android shared desktop/VERSIONS)
+          read -r run tested_at <<< "$found" || true
+          if [ -z "${run:-}" ]; then echo "::warning::no passing Android run for these sources: no APKs in this release yet"; exit 0; fi
+          echo "Android run $run (at $tested_at)"
           echo "tested=$run" >> "$GITHUB_OUTPUT"
       # a release APK must be signed with NEOX's key: a different key would stop phones from updating
       - name: Signing secrets
@@ -126,10 +141,6 @@ jobs:
             if [ -z "${!name}" ]; then echo "::error::the secret $name is missing; no APK was released"; exit 1; fi
           done
           echo "$NEOX_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/neox.jks"
-      - if: steps.ok.outputs.tested != ''
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ env.SHA }}
       - if: steps.ok.outputs.tested != ''
         uses: actions/setup-java@v6
         with:
