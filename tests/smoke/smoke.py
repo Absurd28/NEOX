@@ -14,7 +14,7 @@ Checks (each one prints PASS or FAIL with what it saw):
              installed, active and also allowed in private windows
   home       new tabs and the home page are NEOX Home; on first run it offers the search chooser
   gpc        Sec-GPC: 1 is sent and navigator.globalPrivacyControl is true
-  canvas     fingerprinting protection changes what a canvas reads back
+  canvas     fingerprinting protection adds per-site noise to what a canvas reads back
   shields    with Gecko's own tracking protection off, Shields alone blocks tracker scripts while a
              library from a CDN still loads (needs the internet)
   https      HTTPS-only turns http://example.com into https:// (needs the internet)
@@ -306,20 +306,40 @@ def set_pref(d: Driver, name: str, value) -> None:
 
 
 def check_canvas(d: Driver, base: str) -> None:
-    d.context("content")
-    d.go(base + "/canvas")
-    on = d.run(CANVAS)
-    set_pref(d, "privacy.fingerprintingProtection", False)
-    d.context("content")
-    d.go(base + "/canvas?2")
-    off = d.run(CANVAS)
-    set_pref(d, "privacy.fingerprintingProtection", None)
-    check("canvas", on != off, "protected and unprotected readouts differ" if on != off else "the same readout")
+    # Gecko adds per-site noise to what a canvas reads back: the same drawing reads back differently
+    # on two sites, and the same on both once the protection (and its baseline part) is off
+    other = base.replace("127.0.0.1", "localhost")
+
+    def readouts(tag: str) -> tuple[str, str]:
+        d.context("content")
+        d.go(f"{base}/canvas?{tag}")
+        a = d.run(CANVAS)
+        d.go(f"{other}/canvas?{tag}")
+        return a, d.run(CANVAS)
+
+    on = readouts("on")
+    prefs = ["privacy.fingerprintingProtection", "privacy.baselineFingerprintingProtection"]
+    for p in prefs:
+        set_pref(d, p, False)
+    try:
+        off = readouts("off")
+    finally:
+        for p in prefs:
+            set_pref(d, p, None)
+    ok = on[0] != on[1] and off[0] == off[1]
+    check("canvas", ok, "per-site noise on, identical readouts with it off" if ok
+          else f"protected differ: {on[0] != on[1]}, unprotected equal: {off[0] == off[1]}")
 
 
+# Shields swaps some trackers for a harmless stand-in that still "loads" (uBlock Origin's
+# googletagmanager_gtm.js for Google Tag Manager); the real script defines google_tag_data, the stand-in doesn't
 SCRIPTS = """const load = (u) => new Promise((res) => { const s = document.createElement("script");
   s.src = u; s.onload = () => res("loaded"); s.onerror = () => res("blocked"); document.head.appendChild(s); });
-  const out = {}; for (const u of arguments[0]) out[u] = await load(u); return out;"""
+  const out = {}; for (const u of arguments[0]) out[u] = await load(u);
+  for (const u of arguments[0]) if (u.includes("googletagmanager.com") && out[u] === "loaded"
+      && window.google_tag_data === undefined) out[u] = "stand-in";
+  return out;"""
+STOPPED = ("blocked", "stand-in")
 
 
 def check_shields(d: Driver, base: str) -> None:
@@ -334,14 +354,14 @@ def check_shields(d: Driver, base: str) -> None:
             d.context("content")
             d.go(base + "/shields")
             r = d.run(SCRIPTS, TRACKERS + [CDN])
-            return r if all(r[t] == "blocked" for t in TRACKERS) and r[CDN] == "loaded" else None
+            return r if all(r[t] in STOPPED for t in TRACKERS) and r[CDN] == "loaded" else None
         r = wait_for(attempt, 60, 5)       # Shields loads its filter lists on first start
         if not r:
             d.context("content")
             r = d.run(SCRIPTS, TRACKERS + [CDN])
             check("shields", False, f"{r}")
         else:
-            check("shields", True, "trackers blocked, the CDN library loaded")
+            check("shields", True, f"trackers stopped ({', '.join(r[t] for t in TRACKERS)}), the CDN library loaded")
     finally:
         for p in etp:
             set_pref(d, p, None)

@@ -1,5 +1,4 @@
 {
-  "hidden": true,
   "experiment_apis": {
     "neox": {
       "schema": "experiments/neox/schema.json",

@@ -94,6 +94,16 @@ if [ "${NEOX_BOOTSTRAP:-1}" = 1 ]; then
     # shellcheck disable=SC2086
     ./mach --no-interactive bootstrap --application-choice browser ${NEOX_BOOTSTRAP_FLAGS:-}
 fi
+# Rust's standard library for the target (mach bootstrap installs only the host's)
+case "$TARGET" in
+    windows-x86_64) rust_target=x86_64-pc-windows-msvc ;;
+    macos-arm64) rust_target=aarch64-apple-darwin ;;
+    macos-x86_64) rust_target=x86_64-apple-darwin ;;
+    *) rust_target= ;;
+esac
+if [ -n "$rust_target" ]; then
+    PATH="$HOME/.cargo/bin:$PATH" rustup target add "$rust_target"
+fi
 echo "== build ($(nproc) cores${NEOX_JOBS:+, $NEOX_JOBS jobs})"
 start=$(date +%s)
 # NEOX_JOBS limits parallel jobs on machines with little memory per core
