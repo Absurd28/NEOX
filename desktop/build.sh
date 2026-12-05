@@ -115,6 +115,12 @@ echo "   build took $(( ($(date +%s) - start) / 60 )) minutes"
 # NEOX's Tor goes next to the app's binary (dist/bin/tor; patches/0004 puts it in the package)
 rm -rf obj-neox/dist/bin/tor
 cp -rp "$TORDIR/tor" obj-neox/dist/bin/tor
+# on macOS the build has already made the .app from dist/bin, so Tor goes into its MacOS folder too
+for app in obj-neox/dist/*.app; do
+    [ -d "$app/Contents/MacOS" ] || continue
+    rm -rf "$app/Contents/MacOS/tor"
+    cp -rp "$TORDIR/tor" "$app/Contents/MacOS/tor"
+done
 ./mach package
 
 echo "== package"

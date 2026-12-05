@@ -277,10 +277,12 @@ def check_home(d: Driver) -> None:
         return {newtab: AboutNewTab.newTabURL, home: HomePage.get()};""")
     d.context("content")
     d.go(home)
-    page = wait_for(lambda: d.run("""
+    read = lambda: d.run("""
         const c = document.getElementById("chooser"), q = document.getElementById("q");
         const names = [...document.querySelectorAll("#engines button, #engines [data-id]")].map((e) => e.textContent);
-        return q && c ? {title: document.title, chooser: !c.hidden, engines: names.join(" | ")} : null;"""), 15)
+        return q && c ? {title: document.title, chooser: !c.hidden, engines: names.join(" | ")} : null;""")
+    # the chooser starts hidden and appears once NEOX's add-on has sent its state
+    page = wait_for(lambda: (lambda p: p if p and p["chooser"] and p["engines"] else None)(read()), 30) or read()
     ok = urls["newtab"] == home and urls["home"] == home and bool(page) and page["chooser"]
     check("home", ok, f"new tab {urls['newtab'] == home}, home page {urls['home'] == home}, page {page}")
 
