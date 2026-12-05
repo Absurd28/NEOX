@@ -450,7 +450,10 @@ def main() -> int:
             "binary": os.path.abspath(args.app),
             "args": ["-headless"] if args.headless else [],
             # geckodriver turns these off for testing; NEOX's Shields come from the distribution folder
-            "prefs": {"extensions.installDistroAddons": True, "extensions.autoDisableScopes": 15},
+            # the JSON viewer would wrap check.torproject.org's answer in its own page; the tor
+            # check reads the raw JSON
+            "prefs": {"extensions.installDistroAddons": True, "extensions.autoDisableScopes": 15,
+                      "devtools.jsonview.enabled": False},
         }})
         print(f"started {caps.get('browserName')} {caps.get('browserVersion')} on {caps.get('platformName')}")
         steps = [lambda: check_app(d, args), lambda: check_prefs(d), lambda: check_search(d),
