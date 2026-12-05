@@ -90,7 +90,7 @@ jobs:
           for f in /usr/lib/neox /usr/lib/neox-vpn /usr/bin/neox /usr/sbin/neox-vpnd \
                    /usr/lib/mozilla/native-messaging-hosts/org.neox.vpn.json /usr/share/applications/neox.desktop \
                    /usr/lib/systemd/system/neox-vpnd.service /usr/share/polkit-1/actions/org.neox.vpn.policy; do
-            if [ -e "$f" ]; then echo "left behind: $f"; exit 1; fi
+            if [ -e "$f" ]; then echo "left behind: $f"; sudo find "$f" | head -20; exit 1; fi
           done
           sudo apt-get purge -y neox-browser
           if [ -e /var/lib/neox-vpn ]; then echo "left behind: /var/lib/neox-vpn"; exit 1; fi

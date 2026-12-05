@@ -8,4 +8,9 @@ fi
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
     systemctl disable --now neox-vpnd.service >/dev/null 2>&1 || true
 fi
+# Python's byte-code caches, written when neox-vpnd (root) first imports neox_vpn; dpkg doesn't own
+# them, so it would leave /usr/lib/neox-vpn behind (Debian's py3clean does the same in its prerm)
+if [ -d /usr/lib/neox-vpn ]; then
+    find /usr/lib/neox-vpn -depth -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+fi
 exit 0
