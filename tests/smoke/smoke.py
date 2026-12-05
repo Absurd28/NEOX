@@ -251,15 +251,18 @@ def check_addons(d: Driver) -> None:
 
 
 def ext_page(d: Driver, path: str) -> str:
+    """The URL of a NEOX add-on page; leaves the driver in content context, ready to open it."""
     d.context("chrome")
-    return d.run("return WebExtensionPolicy.getByID(arguments[0]).getURL(arguments[1]);", NEOX_ID, path)
+    url = d.run("return WebExtensionPolicy.getByID(arguments[0]).getURL(arguments[1]);", NEOX_ID, path)
+    d.context("content")
+    return url
 
 
 def page_message(d: Driver, msg: dict, timeout: float = 120):
     """Send a runtime message from a NEOX page (content context) to NEOX's background."""
     d.context("content")
     raw = d.run("""
-        const w = window.wrappedJSObject;
+        const w = window.wrappedJSObject || window;  // Marionette may run on the page's own window
         const r = await w.browser.runtime.sendMessage(w.JSON.parse(arguments[0]));
         return w.JSON.stringify(r);""", json.dumps(msg), timeout=timeout)
     return json.loads(raw)

@@ -25,6 +25,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   ExtensionUtils: "resource://gre/modules/ExtensionUtils.sys.mjs",
   SearchService: "moz-src:///toolkit/components/search/SearchService.sys.mjs",
   Subprocess: "resource://gre/modules/Subprocess.sys.mjs",
+  // experiment scripts have no setTimeout of their own (Gecko's ext-*.js import it the same way)
+  setTimeout: "resource://gre/modules/Timer.sys.mjs",
 });
 
 const SHIELDS_ID = "uBlock0@raymondhill.net";
@@ -82,7 +84,7 @@ async function launch(exe, port, dataDir) {
     if (timeLeft <= 0) { proc.kill(); throw fail("Tor did not connect within 3 minutes."); }
     const chunk = await Promise.race([
       proc.stdout.readString(),
-      new Promise((r) => setTimeout(() => r(null), timeLeft)),
+      new Promise((r) => lazy.setTimeout(() => r(null), timeLeft)),
     ]);
     if (chunk === null) continue;
     if (chunk === "") {                               // Tor exited
