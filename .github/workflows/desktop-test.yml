@@ -66,6 +66,13 @@ jobs:
           test -x tarball/neox/tor/tor && ! command -v tor
           python3 tests/smoke/smoke.py --app tarball/neox/neox --headless --expect-tor
 
+      # AIRUX and other Debian 13 systems: the .deb's dependencies must resolve there too (a dry
+      # run; this container has no systemd for the VPN service)
+      - name: ".deb: dependencies resolve on Debian 13"
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" debian:trixie sh -ec \
+            'apt-get update -q && apt-get install -y --simulate /dist/neox-browser_*_amd64.deb'
+
       - name: ".deb: install"
         run: sudo apt-get update -q && sudo apt-get install -y ./dist/neox-browser_*_amd64.deb
 

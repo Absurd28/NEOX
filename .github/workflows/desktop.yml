@@ -112,20 +112,21 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # the .deb (with NEOX VPN) is made from the Linux build, on Debian 13: dpkg-shlibdeps reads the
-  # runtime libraries' package names there, and they are the same on Ubuntu 24.04
+  # the .deb (with NEOX VPN) is made from the Linux build, on Ubuntu 24.04: dpkg-shlibdeps takes
+  # the runtime libraries' minimum versions from the system it runs on, and Ubuntu 24.04's are the
+  # older ones, so the .deb installs there and on Debian 13 (same package names, newer versions).
+  # Made on Debian 13, it asked for libxcomposite1 and libxrender1 versions Ubuntu 24.04 lacks.
   linux-deb:
     needs: build
     # the .deb needs only the Linux build, not the others
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    container: debian:trixie
     timeout-minutes: 20
     steps:
       - name: Tools and the libraries NEOX links against
         run: |
-          apt-get update -q
-          apt-get install -yq --no-install-recommends ca-certificates git python3 dpkg-dev xz-utils             libgtk-3-0t64 libasound2t64 libdbus-1-3 libx11-xcb1 libxtst6 libxrandr2 libxcomposite1 libxdamage1             libxfixes3 libxext6 libxcursor1 libxi6 libxrender1 libxcb-shm0 libxcb1 libpango-1.0-0             libpangocairo-1.0-0 libcairo2 libcairo-gobject2 libgdk-pixbuf-2.0-0 libfontconfig1 libfreetype6             libharfbuzz0b libatk1.0-0t64 libglib2.0-0t64 libstdc++6 libgcc-s1
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends ca-certificates git python3 dpkg-dev xz-utils             libgtk-3-0t64 libasound2t64 libdbus-1-3 libx11-xcb1 libxtst6 libxrandr2 libxcomposite1 libxdamage1             libxfixes3 libxext6 libxcursor1 libxi6 libxrender1 libxcb-shm0 libxcb1 libpango-1.0-0             libpangocairo-1.0-0 libcairo2 libcairo-gobject2 libgdk-pixbuf-2.0-0 libfontconfig1 libfreetype6             libharfbuzz0b libatk1.0-0t64 libglib2.0-0t64 libstdc++6 libgcc-s1
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:

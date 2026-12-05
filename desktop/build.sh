@@ -136,10 +136,11 @@ case "$TARGET" in
         rm -rf "$repack"
         ;;
     windows-*)
-        # the NSIS installer (setup.exe), made from the package; needs 7zz (7-Zip) on PATH
-        ./mach build installer
-        pkg=$(find obj-neox/dist/install/sea -maxdepth 1 -name "*.installer.exe" | sort | head -1)
-        [ -n "$pkg" ] || { echo "no installer in obj-neox/dist/install/sea" >&2; exit 1; }
+        # the NSIS installer (setup.exe): `mach package` has already made it from the zip, next to
+        # it in dist/ (packager.mk's make-package runs makensis.mk's installer rule on Windows,
+        # with an empty PKG_PATH); needs 7zz (7-Zip) on PATH
+        pkg=$({ find obj-neox/dist obj-neox/dist/install/sea -maxdepth 1 -name "neox-*.installer.exe" 2>/dev/null || true; } | sort | head -1)
+        [ -n "$pkg" ] || { echo "no installer in obj-neox/dist" >&2; ls -l obj-neox/dist >&2; exit 1; }
         unzip -l "$(find obj-neox/dist -maxdepth 1 -name 'neox-*.zip' | head -1)" | grep -q "neox/tor/tor.exe"
         cp "$pkg" "$DIST/NEOX-$NEOX_VERSION-windows-x64-setup.exe"
         ;;
