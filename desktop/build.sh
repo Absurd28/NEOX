@@ -141,7 +141,12 @@ case "$TARGET" in
         # with an empty PKG_PATH); needs 7zz (7-Zip) on PATH
         pkg=$({ find obj-neox/dist obj-neox/dist/install/sea -maxdepth 1 -name "neox-*.installer.exe" 2>/dev/null || true; } | sort | head -1)
         [ -n "$pkg" ] || { echo "no installer in obj-neox/dist" >&2; ls -l obj-neox/dist >&2; exit 1; }
-        unzip -l "$(find obj-neox/dist -maxdepth 1 -name 'neox-*.zip' | head -1)" | grep -q "neox/tor/tor.exe"
+        # the app's own zip (not neox-*.xpt_artifacts.zip next to it); the listing goes to a file
+        # because `unzip | grep -q` fails under pipefail when grep stops early (SIGPIPE)
+        zip=obj-neox/dist/$(cat obj-neox/dist/package_name.txt)
+        unzip -l "$zip" > "$WORK/win-zip-list.txt"
+        grep -F "neox/tor/tor.exe" "$WORK/win-zip-list.txt" >/dev/null ||
+            { echo "no neox/tor/tor.exe in $zip" >&2; exit 1; }
         cp "$pkg" "$DIST/NEOX-$NEOX_VERSION-windows-x64-setup.exe"
         ;;
     macos-*)
