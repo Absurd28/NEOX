@@ -84,6 +84,7 @@ class WebDriverError(Exception):
 class Driver:
     def __init__(self, url: str):
         self.url, self.sid = url, None
+        self.script_ms = 30_000  # WebDriver's default script timeout
 
     def call(self, method: str, path: str, body: dict | None = None, timeout: float = 120):
         data = json.dumps(body if body is not None else {}).encode() if method == "POST" else None
@@ -108,9 +109,15 @@ class Driver:
         self.s("POST", "/moz/context", {"context": ctx})
 
     def run(self, script: str, *args, timeout: float = 120):
-        """Run script (its body may await; its return value comes back)."""
+        """Run script (its body may await; its return value comes back) for up to timeout seconds."""
+        # the session's own script timeout would otherwise end a longer wait first, such as Tor's
+        # first connection to the network
+        ms = int(timeout * 1000)
+        if ms != self.script_ms:
+            self.s("POST", "/timeouts", {"script": ms})
+            self.script_ms = ms
         return self.s("POST", "/execute/sync", {"script": f"return (async () => {{ {script} }})();",
-                                                "args": list(args)}, timeout)
+                                                "args": list(args)}, timeout + 30)
 
     def go(self, url: str) -> None:
         self.s("POST", "/url", {"url": url})
