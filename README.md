@@ -7,7 +7,11 @@ NEOX has its own interface and privacy features, built on **Gecko**, Mozilla's o
 (MPL-2.0). It is not Chromium-based and has no Google or Mozilla account, sync, telemetry or
 sponsored content.
 
-> Status: work in progress toward 0.1.0. Nothing is released yet.
+**Download NEOX 0.1.0** from [ByteDock](https://bytedock.pages.dev/software/neox/) (Windows, macOS,
+Linux) and [for Android](https://bytedock.pages.dev/apps/neox-android/), or from the
+[GitHub release](https://github.com/Absurd28/NEOX/releases/tag/v0.1.0). Check each file against
+`SHA256SUMS`. The builds are not signed by Microsoft or Apple yet, so Windows SmartScreen and macOS
+Gatekeeper warn the first time; the download pages say what to click.
 
 ## What is in NEOX 0.1
 
