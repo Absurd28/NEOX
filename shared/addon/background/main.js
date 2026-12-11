@@ -222,5 +222,129 @@ browser.runtime.onMessage.addListener(async (m) => {
   }
 });
 
-browser.runtime.onMessageExternal.addListener((m, sender) =>
-  Promise.resolve(NeoxCompanion.handle(m, sender.id, state.companionAllowed, browser.runtime.getManifest().version)));
+// ---------------------------------------------------------------- companion commands
+// An allowed companion (lib/companion.js checks every message first) may open, search, read, click
+// and go back, on desktop. Commands run one at a time in the active tab of the user's last normal
+// window, never in a private window, so Tor browsing stays out of a companion's reach. Every command
+// that changes the page answers with the page's new state, so the companion can check it.
+const COMPANION_COMMANDS = NeoxPlatform.kind === "desktop" ? NeoxCompanion.COMMANDS : [];
+const READ_MAX = 20000;                            // characters of page text a "read" returns
+let companionQueue = Promise.resolve();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function companionTab() {
+  let win = null;
+  try {
+    const w = await browser.windows.getLastFocused({ windowTypes: ["normal"] });
+    if (w && !w.incognito) win = w;
+  } catch (_) {}
+  if (!win) win = (await browser.windows.getAll({ windowTypes: ["normal"] })).find((w) => !w.incognito) || null;
+  if (!win) {
+    const w = await browser.windows.create({ incognito: false });
+    return w.tabs[0];
+  }
+  const [tab] = await browser.tabs.query({ active: true, windowId: win.id });
+  return tab;
+}
+
+function waitLoaded(tabId, timeoutMs = 30000) {
+  return new Promise((resolve) => {
+    const done = () => { browser.tabs.onUpdated.removeListener(listener); clearTimeout(timer); resolve(); };
+    const listener = (id, info) => { if (id === tabId && info.status === "complete") done(); };
+    const timer = setTimeout(done, timeoutMs);
+    browser.tabs.onUpdated.addListener(listener);
+    browser.tabs.get(tabId).then((t) => { if (t.status === "complete") done(); }).catch(done);
+  });
+}
+
+async function pageNow(tabId) {
+  const t = await browser.tabs.get(tabId);
+  return { url: t.url, title: t.title, loading: t.status === "loading" };
+}
+
+// runs inside the page (as a content script): what it shows now
+function readInPage(max) {
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const all = norm(document.body ? document.body.innerText : "");
+  const links = [...document.querySelectorAll("a[href]")]        // a.href is the resolved address
+    .map((a) => ({ text: norm(a.innerText).slice(0, 120), href: a.href }))
+    .filter((l) => l.text && /^https?:/.test(l.href)).slice(0, 20);
+  return { text: all.slice(0, max), truncated: all.length > max, links };
+}
+
+// runs inside the page: click the one visible link or button labelled `want` (an exact label first,
+// then one that contains it); none or several is an error, never a guess
+function clickInPage(want) {
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const w = norm(want);
+  const els = [...document.querySelectorAll("a[href], button, [role=button], [role=link], input[type=submit], input[type=button], summary")]
+    .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled; });
+  const label = (e) => norm(e.innerText || e.value || e.getAttribute("aria-label") || e.title);
+  let hits = els.filter((e) => label(e) === w);
+  if (!hits.length) hits = els.filter((e) => label(e).includes(w));
+  // the same link shown twice (same address) is one choice
+  const seen = new Set();
+  hits = hits.filter((e) => { const k = e.href ? "href:" + e.href : e; if (seen.has(k)) return false; seen.add(k); return true; });
+  if (hits.length !== 1) return { found: hits.length, candidates: hits.slice(0, 5).map((e) => label(e).slice(0, 80)) };
+  const text = label(hits[0]).slice(0, 120);
+  hits[0].click();
+  return { found: 1, text };
+}
+
+const inPage = async (tabId, fn, arg) =>
+  (await browser.tabs.executeScript(tabId, { code: `(${fn})(${JSON.stringify(arg)})` }))[0];
+
+async function companionRun(c) {
+  const tab = await companionTab();
+  if (c.type === "open" || c.type === "search") {
+    let url = c.url, engine = null;
+    if (c.type === "search") {
+      engine = NeoxSearch.engineById(searchList, state.search || searchList.default);
+      url = NeoxSearch.searchUrl(engine, c.query);
+    }
+    await browser.windows.update(tab.windowId, { focused: true });
+    await browser.tabs.update(tab.id, { url, active: true });
+    await sleep(300);
+    await waitLoaded(tab.id);
+    return { ok: true, ...(await pageNow(tab.id)), ...(engine ? { engine: engine.name } : {}) };
+  }
+  if (c.type === "read") {
+    const now = await pageNow(tab.id);
+    if (!/^(https?|file):/.test(now.url || "")) return { ok: true, ...now, text: "", links: [], note: "a NEOX page with no readable text" };
+    return { ok: true, ...now, ...(await inPage(tab.id, readInPage, READ_MAX)) };
+  }
+  if (c.type === "click") {
+    if (!/^(https?|file):/.test(tab.url || "")) return { ok: false, error: "not-found", detail: "this NEOX page has nothing a companion may click" };
+    const r = await inPage(tab.id, clickInPage, c.target);
+    if (r.found === 0) return { ok: false, error: "not-found", detail: `no link or button labelled "${c.target}" on this page` };
+    if (r.found > 1) return { ok: false, error: "ambiguous", detail: `${r.found} links or buttons match "${c.target}"`, candidates: r.candidates };
+    await sleep(500);
+    await waitLoaded(tab.id);
+    return { ok: true, clicked: r.text, ...(await pageNow(tab.id)) };
+  }
+  if (c.type === "back") {
+    const before = tab.url;
+    try { await browser.tabs.goBack(tab.id); } catch (_) {}
+    for (let i = 0; i < 20 && (await browser.tabs.get(tab.id)).url === before; i++) await sleep(250);
+    if ((await browser.tabs.get(tab.id)).url === before) return { ok: false, error: "failed", detail: "there is no earlier page in this tab" };
+    await waitLoaded(tab.id);
+    return { ok: true, ...(await pageNow(tab.id)) };
+  }
+  return { ok: false, error: "unknown-command" };
+}
+
+function companionCommand(c) {
+  const result = companionQueue.then(() => companionRun(c))
+    .catch((e) => ({ ok: false, error: "failed", detail: String((e && e.message) || e).slice(0, 300) }));
+  companionQueue = result;
+  return result;
+}
+
+browser.runtime.onMessageExternal.addListener((m, sender) => {
+  if (!NeoxCompanion.COMPANION_IDS.includes(sender.id)) return undefined;   // anyone else: no answer
+  return ready.then(() => {
+    const r = NeoxCompanion.handle(m, sender.id, state.companionAllowed, browser.runtime.getManifest().version,
+      COMPANION_COMMANDS);
+    return r.run ? companionCommand(r.run) : r;
+  });
+});

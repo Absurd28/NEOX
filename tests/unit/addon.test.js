@@ -70,15 +70,41 @@ test("routing: this computer always goes direct", () => {
   assert.ok(!route.isLocal("not a url"));
 });
 
-test("companion hook: ignores strangers, needs the user's allow, runs no commands yet", () => {
-  assert.equal(companion.handle({ type: "hello" }, "someone@else", true, "0.1.0"), null);
-  assert.deepEqual(companion.handle({ type: "hello" }, "aira@airux.os", false, "0.1.0"),
+const AIRA = "aira@airux.os";
+const ALL = companion.COMMANDS;
+const h = (m, available = ALL, allowed = true) => companion.handle(m, AIRA, allowed, "0.1.1", available);
+
+test("companion hook: ignores strangers and needs the user's allow", () => {
+  assert.equal(companion.handle({ type: "hello" }, "someone@else", true, "0.1.1", ALL), null);
+  assert.equal(companion.handle({ type: "open", url: "https://example.com/" }, "someone@else", true, "0.1.1", ALL), null);
+  assert.deepEqual(h({ type: "hello" }, ALL, false), { ok: false, error: "companion-not-allowed", protocol: 1 });
+  assert.deepEqual(h({ type: "open", url: "https://example.com/" }, ALL, false),
     { ok: false, error: "companion-not-allowed", protocol: 1 });
-  assert.deepEqual(companion.handle({ type: "hello" }, "aira@airux.os", true, "0.1.0"),
-    { ok: true, neox: "0.1.0", protocol: 1, commands: [] });
-  for (const c of companion.COMMANDS) {
-    assert.equal(companion.handle({ type: c }, "aira@airux.os", true, "0.1.0").error, "not-available");
+  assert.equal(h({ type: "rm -rf" }).error, "unknown-command");
+  for (const m of [null, "text", 42, [], ["hello"]]) assert.equal(h(m).error, "bad-message");
+});
+
+test("companion hook: hello lists what this NEOX runs (desktop all five, Android none)", () => {
+  assert.deepEqual(h({ type: "hello" }), { ok: true, neox: "0.1.1", protocol: 1, commands: ["open", "search", "read", "click", "back"] });
+  assert.deepEqual(h({ type: "hello" }, []), { ok: true, neox: "0.1.1", protocol: 1, commands: [] });
+  for (const c of ALL) assert.equal(h({ type: c, url: "https://example.com/", query: "q", target: "t" }, []).error, "not-available");
+});
+
+test("companion hook: commands are checked before they run", () => {
+  assert.deepEqual(h({ type: "open", url: "https://example.com/a?b=1" }), { run: { type: "open", url: "https://example.com/a?b=1" } });
+  assert.deepEqual(h({ type: "open", url: "example.com/x" }), { run: { type: "open", url: "https://example.com/x" } });
+  assert.deepEqual(h({ type: "open", url: "localhost:8080/x" }), { run: { type: "open", url: "http://localhost:8080/x" } });
+  assert.deepEqual(h({ type: "open", url: "http://192.168.1.2" }), { run: { type: "open", url: "http://192.168.1.2/" } });
+  // never anything but the web: no files, browser pages, add-on pages or scripts
+  for (const url of ["file:///etc/passwd", "about:config", "javascript:alert(1)", "moz-extension://x/panel.html",
+                     "data:text/html,hi", "chrome://browser/content/browser.xhtml", "view-source:https://a.com",
+                     "", "   ", "two words", "nodots", 7, null, undefined, "https://" + "a".repeat(5000) + ".com"]) {
+    assert.equal(h({ type: "open", url }).error, "bad-argument", String(url).slice(0, 40));
   }
-  assert.equal(companion.handle({ type: "rm -rf" }, "aira@airux.os", true, "0.1.0").error, "unknown-command");
-  assert.equal(companion.handle(null, "aira@airux.os", true, "0.1.0").error, "bad-message");
+  assert.deepEqual(h({ type: "search", query: "  flights   to Pune " }), { run: { type: "search", query: "flights to Pune" } });
+  for (const query of ["", "  ", 5, null, "x".repeat(501)]) assert.equal(h({ type: "search", query }).error, "bad-argument");
+  assert.deepEqual(h({ type: "click", target: "More information" }), { run: { type: "click", target: "More information" } });
+  for (const target of ["", 3, null, "x".repeat(201)]) assert.equal(h({ type: "click", target }).error, "bad-argument");
+  assert.deepEqual(h({ type: "read" }), { run: { type: "read" } });
+  assert.deepEqual(h({ type: "back" }), { run: { type: "back" } });
 });

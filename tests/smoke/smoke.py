@@ -2,7 +2,7 @@
 """NEOX desktop smoke test: start an installed NEOX through geckodriver (WebDriver) and check what
 a person would get. Python standard library only, so it runs the same on Linux, Windows and macOS.
 
-    smoke.py --app <NEOX binary> --geckodriver <geckodriver> [--version 0.1.0] [--headless]
+    smoke.py --app <NEOX binary> --geckodriver <geckodriver> [--version 0.1.1] [--headless]
              [--expect-vpn] [--expect-tor] [--offline]
 
 Checks (each one prints PASS or FAIL with what it saw):
@@ -15,6 +15,10 @@ Checks (each one prints PASS or FAIL with what it saw):
   home       new tabs and the home page are NEOX Home; on first run it offers the search chooser
   gpc        Sec-GPC: 1 is sent and navigator.globalPrivacyControl is true
   canvas     fingerprinting protection adds per-site noise to what a canvas reads back
+  companion  a stand-in companion (AIRA's id) is refused until allowed; then hello lists the five
+             commands, open/read/click/back work in one tab with the page's state in each answer,
+             unclear clicks and non-web addresses are refused, and a private window is never used
+             (online: search uses the chosen engine)
   shields    with Gecko's own tracking protection off, Shields alone blocks tracker scripts while a
              library from a CDN still loads (needs the internet)
   https      HTTPS-only turns http://example.com into https:// (needs the internet)
@@ -54,12 +58,30 @@ def check(name: str, ok: bool, detail: str = "") -> bool:
 
 
 # ------------------------------------------------------------------ a page server on this computer
+COMPANION_PAGES = {
+    "/companion": "<title>Companion test</title><p>NEOX companion page</p><a href=/companion2>Next page</a>"
+                  "<p><a href=/x1>Twice</a> <a href=/x2>Twice</a></p>",
+    "/companion2": "<title>Companion two</title><p>The second page</p>",
+    "/private": "<title>Private page</title><p>Only in a private window</p>",
+}
+
+
 class Pages(http.server.BaseHTTPRequestHandler):
     seen: dict[str, dict] = {}
+    reports: list = []                    # what the test companion posts back (check_companion)
+
+    def do_POST(self):  # noqa: N802
+        n = int(self.headers.get("Content-Length") or 0)
+        Pages.reports.append(json.loads(self.rfile.read(n) or b"null"))
+        self.send_response(204)
+        self.end_headers()
 
     def do_GET(self):  # noqa: N802 (http.server's name)
-        Pages.seen[self.path.split("?")[0]] = {k.lower(): v for k, v in self.headers.items()}
+        path = self.path.split("?")[0]
+        Pages.seen[path] = {k.lower(): v for k, v in self.headers.items()}
         body = b"<!doctype html><meta charset=utf-8><title>NEOX smoke</title><p id=hello>hello</p>"
+        if path in COMPANION_PAGES:
+            body = ("<!doctype html><meta charset=utf-8>" + COMPANION_PAGES[path]).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -275,6 +297,126 @@ def page_message(d: Driver, msg: dict, timeout: float = 120):
     return json.loads(raw)
 
 
+# a stand-in companion with AIRA's id, installed for this test only (temporary add-ons may be unsigned)
+COMPANION_ID = "aira@airux.os"
+COMPANION_FILES = {
+    "manifest.json": json.dumps({
+        "manifest_version": 2, "name": "Companion test", "version": "1.0",
+        "browser_specific_settings": {"gecko": {"id": COMPANION_ID}},
+        "permissions": ["http://127.0.0.1/*"], "background": {"scripts": ["bg.js"]}}),
+    "t.html": "<!doctype html><meta charset=utf-8><title>Companion test</title>",
+    # "send": one message to NEOX, answered at once; "go": several in a row in the background (they
+    # move the very tab this page is in), then the answers are posted to the test's own server
+    "bg.js": """
+browser.runtime.onMessage.addListener((m) => {
+  if (m.type === "send") return browser.runtime.sendMessage("neox@neox.browser", m.msg);
+  if (m.type === "go") {
+    (async () => {
+      const out = [];
+      for (const s of m.steps) {
+        try { out.push(await browser.runtime.sendMessage("neox@neox.browser", s)); }
+        catch (e) { out.push({ thrown: String(e) }); }
+      }
+      await fetch(m.report, { method: "POST", body: JSON.stringify(out) });
+    })();
+    return Promise.resolve({ started: true });
+  }
+});""",
+}
+
+
+def companion_xpi() -> str:
+    import base64
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, text in COMPANION_FILES.items():
+            z.writestr(name, text)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def check_companion(d: Driver, base: str, args) -> None:
+    """An allowed companion runs NEOX's five commands in normal windows, and nothing else."""
+    d.s("POST", "/moz/addon/install", {"addon": companion_xpi(), "temporary": True})
+    d.context("chrome")
+    page = wait_for(lambda: d.run("const p = WebExtensionPolicy.getByID(arguments[0]); return p ? p.getURL('t.html') : null;",
+                                  COMPANION_ID), 20)
+
+    def send(msg):
+        d.context("content")
+        if d.where() != page:
+            d.go(page)
+        return page_message(d, {"type": "send", "msg": msg})
+
+    bad = []
+    r = send({"type": "hello"})
+    if r.get("error") != "companion-not-allowed":
+        bad.append(f"hello before allowing: {r}")
+    d.go(ext_page(d, "panel/panel.html"))
+    page_message(d, {"type": "allowCompanion", "allowed": True})
+    r = send({"type": "hello"})
+    if not (r.get("ok") and r.get("commands") == ["open", "search", "read", "click", "back"] and r.get("neox") == args.version):
+        bad.append(f"hello: {r}")
+    for url in ["file:///etc/passwd", "about:config", "javascript:alert(1)"]:
+        r = send({"type": "open", "url": url})
+        if r.get("error") != "bad-argument":
+            bad.append(f"open {url}: {r}")
+
+    # a private window is never used, even when it was focused last
+    d.context("chrome")
+    d.run("""const w = OpenBrowserWindow({private: true});
+             await new Promise((r) => w.addEventListener("load", r, {once: true}));
+             w.gBrowser.selectedBrowser.loadURI(Services.io.newURI(arguments[0]),
+               {triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal()});
+             w.focus();""", base + "/private")
+    time.sleep(2)
+    r = send({"type": "read"})
+    if not r.get("ok") or "/private" in str(r.get("url")):
+        bad.append(f"read with a private window open: {r}")
+    d.context("chrome")
+    d.run("""for (const w of Services.wm.getEnumerator("navigator:browser"))
+               if (PrivateBrowsingUtils.isWindowPrivate(w)) w.close();""")
+
+    # open, read, click, back in one tab, then the two click errors (and a search when online)
+    steps = [{"type": "open", "url": base + "/companion"}, {"type": "read"}, {"type": "click", "target": "Next page"},
+             {"type": "back"}, {"type": "click", "target": "Twice"}, {"type": "click", "target": "Nowhere"}]
+    if not args.offline:
+        steps.append({"type": "search", "query": "NEOX browser"})
+    Pages.reports.clear()
+    d.context("content")
+    d.go(page)
+    page_message(d, {"type": "go", "steps": steps, "report": base + "/report"})
+    if not wait_for(lambda: Pages.reports, 150, 1):
+        bad.append("the companion's commands did not finish within 150 s")
+    else:
+        o, rd, cl, bk, amb, nf, *rest = Pages.reports[0] + [None] * 7
+        if not (o and o.get("ok") and o.get("url") == base + "/companion" and o.get("title") == "Companion test"
+                and o.get("loading") is False):
+            bad.append(f"open: {o}")
+        if not (rd and rd.get("ok") and "NEOX companion page" in rd.get("text", "") and len(rd.get("links", [])) >= 3):
+            bad.append(f"read: {rd}")
+        if not (cl and cl.get("ok") and cl.get("url") == base + "/companion2" and cl.get("title") == "Companion two"):
+            bad.append(f"click: {cl}")
+        if not (bk and bk.get("ok") and bk.get("url") == base + "/companion"):
+            bad.append(f"back: {bk}")
+        if not (amb and amb.get("error") == "ambiguous" and len(amb.get("candidates", [])) == 2):
+            bad.append(f"click on two links with the same label: {amb}")
+        if not (nf and nf.get("error") == "not-found"):
+            bad.append(f"click on a missing label: {nf}")
+        if not args.offline:
+            se = rest[0]
+            if not (se and se.get("ok") and se.get("engine") in ENGINES and str(se.get("url", "")).startswith("https://")):
+                bad.append(f"search: {se}")
+    # leave NEOX as it was: companion not allowed, test add-on gone
+    d.go(ext_page(d, "panel/panel.html"))
+    page_message(d, {"type": "allowCompanion", "allowed": False})
+    d.s("POST", "/moz/addon/uninstall", {"id": COMPANION_ID})
+    check("companion", not bad, "; ".join(bad)[:900] if bad else
+          f"not allowed until allowed; hello, open, read, click, back{'' if args.offline else ', search'}; "
+          "bad addresses refused; private windows untouched")
+
+
 def check_home(d: Driver) -> None:
     home = ext_page(d, "home/home.html")
     d.context("chrome")
@@ -436,7 +578,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--app", required=True, help="the NEOX binary (neox, neox.exe, NEOX.app/Contents/MacOS/neox)")
     ap.add_argument("--geckodriver", default=shutil.which("geckodriver") or "geckodriver")
-    ap.add_argument("--version", default=os.environ.get("NEOX_VERSION", "0.1.0"))
+    ap.add_argument("--version", default=os.environ.get("NEOX_VERSION", "0.1.1"))
     ap.add_argument("--gecko", default="153.", help="Gecko version prefix to expect")
     ap.add_argument("--headless", action="store_true")
     ap.add_argument("--expect-vpn", action="store_true")
@@ -467,7 +609,7 @@ def main() -> int:
         print(f"started {caps.get('browserName')} {caps.get('browserVersion')} on {caps.get('platformName')}")
         steps = [lambda: check_app(d, args), lambda: check_prefs(d), lambda: check_search(d),
                  lambda: check_addons(d), lambda: check_home(d), lambda: check_gpc(d, base),
-                 lambda: check_canvas(d, base)]
+                 lambda: check_canvas(d, base), lambda: check_companion(d, base, args)]
         if not args.offline:
             steps += [lambda: check_shields(d, base), lambda: check_https(d)]
         if args.expect_vpn:

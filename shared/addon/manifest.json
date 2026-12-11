@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "NEOX",
   "short_name": "NEOX",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "NEOX's own pages and features: NEOX Home, search choice, Shields, Tor and VPN.",
   "browser_specific_settings": {
     "gecko": {

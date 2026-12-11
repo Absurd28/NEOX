@@ -52,8 +52,10 @@ cd android
 
 ## Companion hook
 
-NEOX 0.1 has no assistant built in. A future companion (such as AIRA) can connect through the hook
-described in [docs/COMPANION.md](docs/COMPANION.md). NEOX works fully without one.
+NEOX has no assistant built in. A companion (such as AIRA) can connect through the hook described in
+[docs/COMPANION.md](docs/COMPANION.md), once you allow it in NEOX's panel. On desktop, from NEOX
+0.1.1, an allowed companion can open pages, search, read the page you're on, click and go back, in
+normal windows only, never private ones. NEOX works fully without one.
 
 ## What NEOX ships with
 

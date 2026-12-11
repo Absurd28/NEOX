@@ -42,6 +42,7 @@ function render(s) {
   const current = s.search || s.defaultEngine;
   $("engine").innerHTML = s.engines.map((e) => `<option value="${esc(e.id)}"${e.id === current ? " selected" : ""}>${esc(e.name)}</option>`).join("");
   $("companion").checked = s.companionAllowed;
+  if (s.platform === "android") $("companion-note").textContent = "On Android a companion can only say hello; it can't read or control your pages.";
   renderTor(s.tor);
   $("vpn-none").hidden = s.vpn.available;
   $("vpn-ui").hidden = !s.vpn.available;
