@@ -10,14 +10,14 @@
 !define BrandFullNameInternal "NEOX"
 !define BrandFullName         "NEOX"
 !define CompanyName           "NEOX"
-!define URLInfoAbout          "https://airux-os.pages.dev/software/neox/"
-!define HelpLink              "https://airux-os.pages.dev/software/neox/"
+!define URLInfoAbout          "https://bytedock.pages.dev/software/neox/"
+!define HelpLink              "https://bytedock.pages.dev/software/neox/"
 
-!define URLStubDownloadX86 "https://airux-os.pages.dev/software/neox/"
-!define URLStubDownloadAMD64 "https://airux-os.pages.dev/software/neox/"
-!define URLStubDownloadAArch64 "https://airux-os.pages.dev/software/neox/"
-!define URLManualDownload "https://airux-os.pages.dev/software/neox/"
-!define URLSystemRequirements "https://airux-os.pages.dev/software/neox/"
+!define URLStubDownloadX86 "https://bytedock.pages.dev/software/neox/"
+!define URLStubDownloadAMD64 "https://bytedock.pages.dev/software/neox/"
+!define URLStubDownloadAArch64 "https://bytedock.pages.dev/software/neox/"
+!define URLManualDownload "https://bytedock.pages.dev/software/neox/"
+!define URLSystemRequirements "https://bytedock.pages.dev/software/neox/"
 !define Channel "release"
 
 # The installer's certificate name and issuer expected by the stub installer

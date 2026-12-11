@@ -1,7 +1,7 @@
 # NEOX
 
 NEOX is a private web browser for Windows, macOS, Linux and Android, from the
-[AIRUX](https://airux-os.pages.dev) project.
+[AIRUX](https://bytedock.pages.dev/download/) project.
 
 NEOX has its own interface and privacy features, built on **Gecko**, Mozilla's open-source web engine
 (MPL-2.0). It is not Chromium-based and has no Google or Mozilla account, sync, telemetry or
